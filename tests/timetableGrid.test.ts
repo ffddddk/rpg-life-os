@@ -246,4 +246,50 @@ describe('grid-based university timetable parser', () => {
     expect(splits[0].end).toBeLessThan(180);
     expect(splits[1].start).toBeGreaterThan(180);
   });
+
+  it('never mistakes wrapped, OCR-typo, unlabeled, or standalone teachers for course titles', () => {
+    // 1. Multi-line wrapped teacher list
+    const wrapped = parseCourseCellBlock(
+      '自动化专业导论\n王晓丽[教授],董密[教授],\n蒋朝辉[教授],王击[副教授]\n1-8(周)\nB座517',
+      4,
+      { start: 5, end: 6 },
+      slots
+    )!;
+    expect(wrapped.title).toBe('自动化专业导论');
+    expect(wrapped.teacher).toBe('王晓丽,董密,蒋朝辉,王击');
+    expect(wrapped.location).toBe('B座517');
+
+    // 2. OCR-corrupted bracket & title typos
+    const typo1 = parseCourseCellBlock('复变函数与积分变换\n贺福利 l副教投]\n3-12(周)\nC座311', 1, { start: 1, end: 2 }, slots)!;
+    expect(typo1.title).toBe('复变函数与积分变换');
+    expect(typo1.teacher).toBe('贺福利');
+
+    const typo2 = parseCourseCellBlock('大学物理B\n徐富新 教授\n3-18(周)\nA座401', 2, { start: 1, end: 2 }, slots)!;
+    expect(typo2.title).toBe('大学物理B');
+    expect(typo2.teacher).toBe('徐富新');
+
+    // 3. Standalone teacher-only block (e.g. after accidental dashed split) must return null
+    expect(parseCourseCellBlock('王晓丽[教授],董密[教授]', 4, { start: 5, end: 6 }, slots)).toBeNull();
+    expect(parseCourseCellBlock('贺福利[副教授]\n3-12(周)', 1, { start: 1, end: 2 }, slots)).toBeNull();
+    expect(parseCourseCellBlock('教师：张伟', 1, { start: 1, end: 2 }, slots)).toBeNull();
+
+    // 4. Unlabeled bare teacher name between title and week line
+    const bare = parseCourseCellBlock('信号与系统\n陈志刚\n1-16(周)\n教一201', 3, { start: 3, end: 4 }, slots)!;
+    expect(bare.title).toBe('信号与系统');
+    expect(bare.teacher).toBe('陈志刚');
+
+    // 5. Course title + teacher merged on one line
+    const inline = parseCourseCellBlock('概率论与数理统计 李明[讲师]\n1-16(周)\nA座203', 5, { start: 3, end: 4 }, slots)!;
+    expect(inline.title).toBe('概率论与数理统计');
+    expect(inline.teacher).toBe('李明');
+
+    // 6. Real courses containing "教师" / "实验" must NOT be rejected
+    const ethics = parseCourseCellBlock('教师职业道德与法规\n刘老师\n1-8(周)\nB座102', 2, { start: 3, end: 4 }, slots)!;
+    expect(ethics.title).toBe('教师职业道德与法规');
+    expect(ethics.teacher).toBe('刘老师');
+
+    const lab = parseCourseCellBlock('大学物理实验\n周敏[实验师]\n4-15(周)\n实验楼201', 4, { start: 7, end: 8 }, slots)!;
+    expect(lab.title).toBe('大学物理实验');
+    expect(lab.teacher).toBe('周敏');
+  });
 });

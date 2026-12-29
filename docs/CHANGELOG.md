@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.3] - 2026-12-30
+### Fixed
+- **修复课表识别将教师误认成课程的问题**：
+  - 在 `src/domain/academic.ts` 新增统一的教师行识别与清洗工具（`isTeacherLine`、`isBareTeacherNameLine`、`cleanTeacherNames`、`extractInlineTeacher`），支持带职称括号（含常见 OCR 误识如 `l副教投]`）、无括号职称（`徐富新 教授` / `张教授`）、`教师：` 前缀、逗号分隔多教师姓名及行内拼接教师片段；保留单姓称谓（如 `张教授` / `刘老师`），且避免误伤《教师职业道德与法规》《大学物理实验》等真实课程名。
+  - 修复 `src/domain/timetableGrid.ts` 原先只匹配首条教师行（导致换行后的教师列表混入课程标题）、无法过滤单独教师块以及无周次行时漏识教师的问题。
+  - 修复 `src/domain/eduImport.ts` 未能识别 `姓名[职称]` 导致教师排在课程名前或跨课切分时被误作课程名的问题。
+  - 修复 `src/domain/importer.ts`（自由文本 OCR 兜底）会生成教师名称任务条目的问题。
+- **测试与版本号同步**：补充多行教师、OCR 误识职称、教师单独成块、行内拼接、教师排在课名前等回归用例；`package.json` 与 `SettingsModal.tsx` 更新为 `1.3.3`，`android/app/build.gradle` 递增为 `versionCode 8` / `versionName "1.3.3"`（保持 `applicationId`、`STORAGE_KEY` 与签名证书不变，覆盖安装不丢存档）。
+
 ## [1.3.2] - 2026-12-30
 ### Added & Changed
 - **新增固定规范（`AGENTS.md` 第五条）**：明确每次更新与打包必须确保覆盖安装不销毁用户已有数据（设置、课表、日程、打卡、连胜、金币、属性、背包与成就等），固化 4 项强制核查要求：保持 `applicationId`/`appId`、递增 `versionCode` 与签名证书 SHA-256 不变；保持 WebView 存储源与 `STORAGE_KEY`（`liferpg_console_save_v1`）不变；`SaveData` 结构变更必须递增 `CURRENT_SCHEMA_VERSION` 并编写幂等无损迁移；升级前需补充/运行迁移回归测试并校验 APK 签名指纹。

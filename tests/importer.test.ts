@@ -166,4 +166,13 @@ describe('smart importer', () => {
     expect(res.quests).toHaveLength(2);
     expect(res.quests.find((q) => q.id === existing.id)).toEqual(existing);
   });
+
+  it('skips standalone teacher lines in free-text OCR fallback', () => {
+    const drafts = parseFreeTextToDrafts(
+      '周一 08:00-09:40 复变函数 @C座311\n贺福利[副教授]\n王晓丽[教授],董密[教授]\n教师：张伟\n周二 10:00-11:40 大学物理',
+      '2026-12-30',
+      'ocr'
+    );
+    expect(drafts.map((d) => d.title)).toEqual(['复变函数', '大学物理']);
+  });
 });

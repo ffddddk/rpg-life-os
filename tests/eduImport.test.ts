@@ -210,4 +210,39 @@ describe('edu import domain engine', () => {
     const fallback = resolveEduAdapter('auto', 'https://other.edu.cn/', manifest);
     expect(fallback.id).toBe('generic-table');
   });
+
+  it('does not treat bracketed teacher lines before course title or between courses as courses', () => {
+    const html = `
+      <table>
+        <tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th></tr>
+        <tr>
+          <td>1-2节</td>
+          <td>
+            贺福利[副教授]<br/>
+            复变函数<br/>
+            3-12周<br/>
+            C座311
+          </td>
+          <td>
+            王晓丽[教授],董密[教授]<br/>
+            1-8周
+          </td>
+          <td>
+            概率论<br/>
+            1-8周<br/>
+            李明[讲师]<br/>
+            线性代数<br/>
+            9-16周<br/>
+            赵敏[教授]
+          </td>
+        </tr>
+      </table>
+    `;
+    const res = parseGenericEduHtml(html);
+    expect(res.ok).toBe(true);
+    expect(res.courses.map((c) => c.name)).toEqual(['复变函数', '概率论', '线性代数']);
+    expect(res.courses[0].teacher).toBe('贺福利');
+    expect(res.courses[1].teacher).toBe('李明');
+    expect(res.courses[2].teacher).toBe('赵敏');
+  });
 });

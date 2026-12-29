@@ -257,3 +257,148 @@ export function normalizeTimeHHMM(raw: string): string | null {
   if (h < 0 || h > 23 || min < 0 || min > 59) return null;
   return `${pad2(h)}:${pad2(min)}`;
 }
+
+// Common academic titles plus frequent Tesseract OCR misreads (e.g. 授->投/受/接, 讲->进/计, 副->富/福)
+const TEACHER_TITLE_WORDS =
+  '(?:高级工程师|副研究员|高级实验师|实验师|工程师|副教授|富教授|福教授|教授|教投|教受|教接|副教投|副教受|副教|讲师|进师|计师|助教|研究员|博士后|博士|导师|任课教师|授课教师|主讲教师|教师|老师|高工|教)';
+
+const TEACHER_LABEL_PREFIX_RE = /^(?:教师|老师|任课教师|授课教师|主讲教师|主讲|导师)\s*[:：]/;
+
+// Bracketed title e.g. 贺福利[副教授], 王晓丽(教授), 李四【讲师】, 孙七 l教授], 赵五[教投]
+const BRACKETED_TEACHER_RE = new RegExp(
+  `[\\u4e00-\\u9fa5·]{2,5}\\s*(?:[[【(（{<lI|]\\s*${TEACHER_TITLE_WORDS}\\s*[\\]】)）}>1I|]|[[【(（{<]\\s*${TEACHER_TITLE_WORDS}\\s*\\S?\\s*[\\]】)）}>])`,
+  'g'
+);
+
+const SINGLE_BRACKETED_TITLE_RE = new RegExp(
+  `(?:[[【(（{<]\\s*${TEACHER_TITLE_WORDS}\\s*[\\]】)）}>]|[lI|]\\s*${TEACHER_TITLE_WORDS}\\s*[\\]】)）}>]|[\\s]*[[【(（{<]\\s*${TEACHER_TITLE_WORDS}\\s*[1I|])`
+);
+
+// Unbracketed title suffix e.g. "张教授", "李老师", "徐富新 教授", "王晓丽副教授"
+const UNBRACKETED_TEACHER_RE = new RegExp(
+  `^[\\u4e00-\\u9fa5·]{1,4}\\s*(?:${TEACHER_TITLE_WORDS})$`
+);
+
+// Comma-separated bare Chinese names e.g. "王晓丽,董密,蒋朝辉"
+const MULTI_BARE_NAME_RE = /^[\u4e00-\u9fa5·]{2,4}(?:\s*[,，、;；/]\s*[\u4e00-\u9fa5·]{2,4})+[,，、]?$/;
+
+// Course-title keywords that should never be treated as bare teacher names
+const COURSE_KEYWORD_RE =
+  /课|学|论|术|语|法|史|计|画|图|操|体|英|数|物|化|生|政|电|机|网|软|导|基|原|系|统|实|验|习|训|工|程|经|管|医|艺|音|美|文|哲|理|周易|形势|政策|体育|高数|线代|概率|离散|编译|算法|设计|分析|控制|信号|变换|函数|代数|写作|阅读|听力|口语|翻译|实习|毕业|创新|创业|实践|通识|必修|选修/;
+
+/**
+ * Checks whether a single line (from OCR or HTML timetable cell) represents teacher metadata
+ * rather than a course name. Handles bracketed titles, OCR bracket/title typos, wrapped
+ * multi-teacher lists, explicit "教师：" prefixes, and unbracketed titles like "张教授".
+ */
+export function isTeacherLine(raw: string): boolean {
+  const line = raw.trim();
+  if (!line) return false;
+  if (TEACHER_LABEL_PREFIX_RE.test(line)) return true;
+
+  const compact = line.replace(/\s+/g, '');
+
+  // Ignore obvious course titles that merely contain words like "教师职业道德" or "实验"
+  if (
+    !TEACHER_LABEL_PREFIX_RE.test(line) &&
+    !SINGLE_BRACKETED_TITLE_RE.test(line) &&
+    /职业|道德|教育|法规|素质|技能|能力|发展|心理|研究方法/.test(compact)
+  ) {
+    return false;
+  }
+
+  // Contains bracketed academic title (even with OCR typos)
+  if (SINGLE_BRACKETED_TITLE_RE.test(line)) {
+    const inline = extractInlineTeacher(line);
+    // If a course title sits before the bracketed teacher (e.g. "概率论与数理统计 李明[讲师]"),
+    // it is a merged line rather than a pure teacher line — let extractInlineTeacher split it.
+    if (inline.teacher && inline.rest.length >= 2 && /[\s]/.test(line) && COURSE_KEYWORD_RE.test(inline.rest)) {
+      return false;
+    }
+    const stripped = cleanTeacherNames(line);
+    if (stripped.length > 0 && stripped.length <= 40 && !COURSE_KEYWORD_RE.test(stripped)) {
+      return true;
+    }
+    // Only treat comma-separated chunks as pure teacher line when each chunk is short (name + title)
+    const parts = line.split(/[,，、;；]/).map((p) => p.trim()).filter(Boolean);
+    if (
+      parts.length > 1 &&
+      parts.every((p) => p.length <= 14 && (SINGLE_BRACKETED_TITLE_RE.test(p) || /^[\u4e00-\u9fa5·]{2,4}$/.test(p)))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  // Unbracketed "张教授" / "李老师" / "贺福利 副教授" (avoid matching bare "X教" like "一教" building)
+  if (UNBRACKETED_TEACHER_RE.test(line) && !/[一二三四五六七八九十\d]教$/.test(compact)) {
+    if (!/教育|教材|教学|教室|教务|教研|高工/.test(compact)) {
+      return true;
+    }
+  }
+
+  // Multiple comma-separated bare names e.g. "王晓丽,董密"
+  if (MULTI_BARE_NAME_RE.test(line) && !COURSE_KEYWORD_RE.test(compact)) {
+    return true;
+  }
+
+  // Space-separated list of teachers where at least one has a title keyword at word end
+  if (
+    new RegExp(`^[\\u4e00-\\u9fa5·]{2,4}(?:\\s+${TEACHER_TITLE_WORDS})(?:[,，、\\s]+[\\u4e00-\\u9fa5·]{2,4}(?:\\s+${TEACHER_TITLE_WORDS})?)*$`).test(line)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether an unlabeled line sitting between course title and week line looks like
+ * a bare Chinese teacher name (e.g. "贺福利", "王晓丽,董密").
+ */
+export function isBareTeacherNameLine(raw: string): boolean {
+  const compact = raw.replace(/\s+/g, '').replace(/[,，、]+$/g, '');
+  if (!compact) return false;
+  if (isTeacherLine(raw)) return true;
+  if (/^[\u4e00-\u9fa5·]{2,4}$/.test(compact) && !COURSE_KEYWORD_RE.test(compact)) {
+    return true;
+  }
+  return false;
+}
+
+/** Cleans teacher names by removing label prefixes, bracketed titles, and stray OCR punctuation. */
+export function cleanTeacherNames(raw: string): string {
+  const withoutPrefix = raw.replace(TEACHER_LABEL_PREFIX_RE, '').trim();
+  // Preserve readable short unbracketed titles like "张教授" / "李老师" (single surname + title)
+  if (/^[\u4e00-\u9fa5](?:教授|副教授|讲师|助教|研究员|老师|博士)$/.test(withoutPrefix)) {
+    return withoutPrefix;
+  }
+  const titleStripRe = new RegExp(
+    `(?:[[【(（{<lI|]\\s*${TEACHER_TITLE_WORDS}\\s*[\\]】)）}>1I|]|[[【(（{<]\\s*${TEACHER_TITLE_WORDS}\\s*[\\]】)）}>]?|(?<=[\\u4e00-\\u9fa5·]{2})\\s*${TEACHER_TITLE_WORDS}(?=\\s*[,，、;；]|$))`,
+    'g'
+  );
+  return withoutPrefix
+    .replace(titleStripRe, '')
+    .replace(/\s*[,，、;；/]+\s*/g, ',')
+    .replace(/\s+/g, '')
+    .replace(/^,+|,+$/g, '')
+    .trim();
+}
+
+/**
+ * If OCR merged course title and teacher onto a single line (e.g. "复变函数 贺福利[副教授]"),
+ * splits out the teacher snippet so the course title stays clean.
+ */
+export function extractInlineTeacher(line: string): { rest: string; teacher?: string } {
+  const matches = line.match(BRACKETED_TEACHER_RE);
+  if (!matches || matches.length === 0) return { rest: line };
+  const rest = line
+    .replace(BRACKETED_TEACHER_RE, ' ')
+    .replace(/\s*[,，、;；]+\s*$/g, '')
+    .replace(/^\s*[,，、;；]+\s*/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  if (rest.length < 2) return { rest: line };
+  const teacher = cleanTeacherNames(matches.join(','));
+  return { rest, teacher: teacher || undefined };
+}

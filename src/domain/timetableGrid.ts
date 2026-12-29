@@ -1,4 +1,11 @@
-import { parseWeekRanges, resolvePeriodTime } from './academic';
+import {
+  cleanTeacherNames,
+  extractInlineTeacher,
+  isBareTeacherNameLine,
+  isTeacherLine,
+  parseWeekRanges,
+  resolvePeriodTime,
+} from './academic';
 import { inferDifficulty, inferStat } from './importer';
 import { makeId } from './quests';
 import type { ImportDraftItem, PeriodSlot } from './types';
@@ -14,7 +21,6 @@ const ZH_DAY_MAP: Record<string, number> = {
   六: 6,
 };
 
-const TEACHER_TITLE_RE = /[[【(（]\s*(?:教授|副教授|讲师|助教|研究员|副研究员|高级工程师|工程师|实验师|博士|老师|教|副教)\s*[\]】)）]/;
 const LOCATION_RE =
   /^([A-Za-z]\s*座\s*\d{2,4}[A-Za-z]?|[一二三四五六七八九十\d]+\s*教\s*[A-Za-z]?\d{2,4}|[A-Za-z]\s*\d{3,4}|(?:教学楼|实验楼|综合楼|逸夫楼|信息楼|机电楼|理学院|体育馆|操场|田径场|游泳馆|新校|南校|本部)[^\n]{0,10})$/;
 const EXPLICIT_WEEK_RE = /第?[\d,\s\-–—－～~至到lI|Oo]{1,24}[(（]?\s*(?:单|双)?\s*(?:周|用|同)\s*[)）]?/;
@@ -345,15 +351,6 @@ function cleanCjkSpaces(text: string): string {
     .trim();
 }
 
-function cleanTeacherText(raw: string): string {
-  return raw
-    .replace(/[[【(（]\s*(?:教授|副教授|讲师|助教|研究员|副研究员|高级工程师|工程师|实验师|博士|老师|教|副教)\s*[\]】)）]/g, '')
-    .replace(/\s*[,，]\s*/g, ',')
-    .replace(/\s+/g, '')
-    .replace(/^,+|,+$/g, '')
-    .trim();
-}
-
 function cleanLocationText(raw: string): string {
   return raw
     .replace(/\s+/g, '')
@@ -385,8 +382,8 @@ export function parseCourseCellBlock(
 
   let weekLineIdx = -1;
   let activeWeeks: number[] | undefined;
-  let teacherLineIdx = -1;
-  let teacher: string | undefined;
+  const teacherLineIndices = new Set<number>();
+  const teacherParts: string[] = [];
   let locationLineIdx = -1;
   let location: string | undefined;
 
@@ -403,19 +400,19 @@ export function parseCourseCellBlock(
     }
   }
 
-  // 2. Identify teacher line (contains [教授]/[副教授]/[讲师] etc.)
+  // 2. Identify ALL teacher lines (handles multi-line wrapped teacher lists & OCR title typos)
   for (let i = 0; i < lines.length; i += 1) {
     if (i === weekLineIdx) continue;
-    if (TEACHER_TITLE_RE.test(lines[i])) {
-      teacherLineIdx = i;
-      teacher = cleanTeacherText(lines[i]);
-      break;
+    if (isTeacherLine(lines[i])) {
+      teacherLineIndices.add(i);
+      const cleaned = cleanTeacherNames(lines[i]);
+      if (cleaned) teacherParts.push(cleaned);
     }
   }
 
   // 3. Identify location line (prefer lines after weekLineIdx, else regex anywhere unused)
   for (let i = 0; i < lines.length; i += 1) {
-    if (i === weekLineIdx || i === teacherLineIdx) continue;
+    if (i === weekLineIdx || teacherLineIndices.has(i)) continue;
     const compact = lines[i].replace(/\s+/g, '');
     if (LOCATION_RE.test(compact)) {
       locationLineIdx = i;
@@ -425,7 +422,7 @@ export function parseCourseCellBlock(
   }
   if (!location && weekLineIdx >= 0 && weekLineIdx + 1 < lines.length) {
     const nextIdx = weekLineIdx + 1;
-    if (nextIdx !== teacherLineIdx && lines[nextIdx].length <= 16 && /\d|座|楼|室|馆|场/.test(lines[nextIdx])) {
+    if (!teacherLineIndices.has(nextIdx) && lines[nextIdx].length <= 16 && /\d|座|楼|室|馆|场/.test(lines[nextIdx])) {
       locationLineIdx = nextIdx;
       location = cleanLocationText(lines[nextIdx]);
     }
@@ -434,11 +431,34 @@ export function parseCourseCellBlock(
   // 4. Title = remaining lines (usually before teacher/week line)
   const titleLines: string[] = [];
   for (let i = 0; i < lines.length; i += 1) {
-    if (i === weekLineIdx || i === teacherLineIdx || i === locationLineIdx) continue;
-    // Skip stray unlabeled teacher lines that sit between title and week line when we already have a title
-    if (weekLineIdx >= 0 && i === weekLineIdx - 1 && titleLines.length > 0 && !teacher && lines[i].length <= 24) {
-      if (/[教授讲助]|,/.test(lines[i])) {
-        teacher = cleanTeacherText(lines[i]);
+    if (i === weekLineIdx || teacherLineIndices.has(i) || i === locationLineIdx) continue;
+
+    // Split inline teacher merged onto the same line as the course title
+    const inline = extractInlineTeacher(lines[i]);
+    if (inline.teacher) {
+      teacherLineIndices.add(i);
+      teacherParts.push(inline.teacher);
+      if (inline.rest.length >= 2 && !isTeacherLine(inline.rest)) {
+        titleLines.push(inline.rest);
+      }
+      continue;
+    }
+
+    // Handle unlabeled bare Chinese teacher names (e.g. "贺福利") between title and week line,
+    // or continuation line right after an already-detected teacher line ending with a comma
+    const prevWasTeacher = teacherLineIndices.has(i - 1);
+    const prevEndedWithComma = i > 0 && /[,，、]\s*$/.test(lines[i - 1]);
+    if (titleLines.length > 0 && (prevWasTeacher && (prevEndedWithComma || isBareTeacherNameLine(lines[i])))) {
+      teacherLineIndices.add(i);
+      const cleaned = cleanTeacherNames(lines[i]);
+      if (cleaned) teacherParts.push(cleaned);
+      continue;
+    }
+    if (weekLineIdx >= 0 && i === weekLineIdx - 1 && titleLines.length > 0 && lines[i].length <= 24) {
+      if (isBareTeacherNameLine(lines[i])) {
+        teacherLineIndices.add(i);
+        const cleaned = cleanTeacherNames(lines[i]);
+        if (cleaned) teacherParts.push(cleaned);
         continue;
       }
     }
@@ -446,8 +466,10 @@ export function parseCourseCellBlock(
   }
 
   const title = cleanCjkSpaces(titleLines.join(' '));
-  if (title.length < 2) return null;
+  // Never emit a teacher-only block or empty title as a course
+  if (title.length < 2 || isTeacherLine(title)) return null;
 
+  const teacher = [...new Set(teacherParts.flatMap((p) => p.split(',').filter(Boolean)))].join(',') || undefined;
   const resolvedTime = resolvePeriodTime(periodRange, periodSlots);
 
   return {
@@ -462,7 +484,7 @@ export function parseCourseCellBlock(
     location,
     repeatDays: [weekday],
     activeWeeks,
-    teacher: teacher || undefined,
+    teacher,
     periodRange: { start: periodRange.start, end: periodRange.end },
     tag: '课程',
     isDuplicate: false,
