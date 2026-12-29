@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { normalizeToMonday, syncQuestsWithPeriodSlots } from '../domain/academic';
 import { DECOR_CATALOG, SKILL_TREE } from '../domain/catalogs';
 import { toLocalDateKey } from '../domain/dates';
 import { abandonFocusSession, completeFocusSession, startFocusSession } from '../domain/dungeon';
@@ -15,6 +16,7 @@ import {
 import type { CreateQuestInput } from '../domain/quests';
 import { createSeedSave, DEFAULT_PREFERENCES } from '../domain/seed';
 import type {
+  AcademicConfig,
   ActiveFocus,
   EquipSlot,
   HomeWidgetId,
@@ -146,6 +148,8 @@ interface GameStore {
 
   // Preferences & Portal & Backup
   updatePreferences: (patch: Partial<UserPreferences>) => void;
+  updateAcademicConfig: (patch: Partial<AcademicConfig>) => void;
+  syncCourseTimesWithPeriods: () => number;
   moveHomeWidget: (id: HomeWidgetId, dir: -1 | 1) => void;
   toggleHomeWidget: (id: HomeWidgetId) => void;
   moveNavTab: (id: NavTabId, dir: -1 | 1) => void;
@@ -544,6 +548,45 @@ export const useGameStore = create<GameStore>((set, get) => {
     updatePreferences: (patch) => {
       const cur = get().save;
       commit({ ...cur, preferences: { ...cur.preferences, ...patch } });
+    },
+
+    updateAcademicConfig: (patch) => {
+      const cur = get().save;
+      const nextAcademic: AcademicConfig = {
+        ...cur.preferences.academic,
+        ...patch,
+      };
+      if (patch.semesterStartDate !== undefined) {
+        nextAcademic.semesterStartDate = patch.semesterStartDate
+          ? normalizeToMonday(patch.semesterStartDate)
+          : undefined;
+      }
+      commit(
+        {
+          ...cur,
+          preferences: {
+            ...cur.preferences,
+            academic: nextAcademic,
+          },
+        },
+        true
+      );
+    },
+
+    syncCourseTimesWithPeriods: () => {
+      const cur = get().save;
+      const res = syncQuestsWithPeriodSlots(cur.quests, cur.preferences.academic.periodSlots);
+      if (res.updated === 0) {
+        get().showToast('课程时间已是最新', '没有需要同步节次时间的课程', 'info');
+        return 0;
+      }
+      commit({ ...cur, quests: res.quests }, true);
+      get().showToast(
+        `已同步 ${res.updated} 门课程时间`,
+        '原有打卡、连胜与子任务记录已完整保留',
+        'loot'
+      );
+      return res.updated;
     },
 
     moveHomeWidget: (id, dir) => {

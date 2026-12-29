@@ -1,0 +1,249 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatActiveWeeks,
+  formatTermWeekBadge,
+  getTermWeekNumber,
+  normalizeToMonday,
+  parseWeekRanges,
+  PERIOD_PRESETS,
+  resolvePeriodTime,
+  syncQuestsWithPeriodSlots,
+} from '../src/domain/academic';
+import { markDuplicates } from '../src/domain/importer';
+import { createQuest, getScheduledQuestsForDate } from '../src/domain/quests';
+import {
+  detectTableGridFromGray,
+  inferWeekdayColumns,
+  parseCourseCellBlock,
+  parsePeriodLabel,
+  parseWeekdayHeader,
+  splitBlockTextByDashes,
+  splitCellByDashedDividers,
+} from '../src/domain/timetableGrid';
+import type { AcademicConfig } from '../src/domain/types';
+
+describe('academic term and period scheduling', () => {
+  const academic: AcademicConfig = {
+    semesterStartDate: '2026-09-07', // Monday of Week 1
+    totalWeeks: 20,
+    periodSlots: PERIOD_PRESETS[0].slots, // 1-2 = 08:00-09:40
+  };
+
+  it('normalizes any date in Week 1 to Monday and computes subsequent weeks accurately', () => {
+    expect(normalizeToMonday('2026-09-10')).toBe('2026-09-07'); // Thursday -> Monday
+    expect(getTermWeekNumber('2026-09-07', '2026-09-10')).toBe(1);
+    expect(getTermWeekNumber('2026-09-14', '2026-09-07')).toBe(2);
+    expect(getTermWeekNumber('2026-10-26', '2026-09-07')).toBe(8);
+    expect(getTermWeekNumber('2026-12-28', '2026-09-07')).toBe(17);
+    expect(formatTermWeekBadge('2026-08-31', academic)).toBe('开学前 1 周');
+    expect(formatTermWeekBadge('2026-09-07', academic)).toBe('第 1 周');
+    expect(formatTermWeekBadge('2026-12-28', academic)).toBe('第 17 周');
+    expect(formatTermWeekBadge('2027-02-01', academic)).toBe('第22周(结课)');
+  });
+
+  it('parses and formats university week expressions including odd/even and OCR typos', () => {
+    expect(parseWeekRanges('3-12(周)')).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(parseWeekRanges('8,12(周)')).toEqual([8, 12]);
+    expect(parseWeekRanges('17(周)')).toEqual([17]);
+    expect(parseWeekRanges('3-9,11-18(周)')).toEqual([3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18]);
+    expect(parseWeekRanges('3-9(单周)')).toEqual([3, 5, 7, 9]);
+    expect(parseWeekRanges('4-10(双周)')).toEqual([4, 6, 8, 10]);
+    expect(parseWeekRanges('3-l2（用）')).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(formatActiveWeeks([3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18])).toBe('3-9,11-18周');
+    expect(formatActiveWeeks([8, 12])).toBe('8,12周');
+    expect(formatActiveWeeks([17])).toBe('17周');
+  });
+
+  it('filters scheduled courses by activeWeeks when semesterStartDate is configured', () => {
+    const firstHalf = createQuest({
+      title: '数字电子技术',
+      kind: 'daily',
+      difficulty: 'B',
+      stat: 'INT',
+      startTime: '14:00',
+      endTime: '15:40',
+      location: 'B座107',
+      repeatDays: [1],
+      activeWeeks: parseWeekRanges('3-10(周)'),
+      periodRange: { start: 5, end: 6 },
+    });
+    const secondHalf = createQuest({
+      title: '数字电子技术',
+      kind: 'daily',
+      difficulty: 'B',
+      stat: 'INT',
+      startTime: '14:00',
+      endTime: '15:40',
+      location: 'B座208',
+      repeatDays: [1],
+      activeWeeks: parseWeekRanges('11-18(周)'),
+      periodRange: { start: 5, end: 6 },
+    });
+
+    // Week 5 Monday (2026-10-05) -> only firstHalf
+    expect(getScheduledQuestsForDate([firstHalf, secondHalf], '2026-10-05', true, academic).map((q) => q.location)).toEqual(['B座107']);
+    // Week 12 Monday (2026-11-23) -> only secondHalf
+    expect(getScheduledQuestsForDate([firstHalf, secondHalf], '2026-11-23', true, academic).map((q) => q.location)).toEqual(['B座208']);
+    // Week 1 Monday (2026-09-07) -> neither
+    expect(getScheduledQuestsForDate([firstHalf, secondHalf], '2026-09-07', true, academic)).toHaveLength(0);
+    // Without semesterStartDate -> both visible
+    expect(getScheduledQuestsForDate([firstHalf, secondHalf], '2026-09-07', true, { ...academic, semesterStartDate: undefined })).toHaveLength(2);
+  });
+
+  it('resyncs course times when period presets change while preserving original history', () => {
+    const course = {
+      ...createQuest({
+        title: '复变函数与积分变换',
+        kind: 'daily',
+        difficulty: 'B',
+        stat: 'INT',
+        startTime: '08:00',
+        endTime: '09:40',
+        repeatDays: [1, 3],
+        periodRange: { start: 1, end: 2 },
+        subtasks: ['课后习题'],
+        description: '携带草稿纸',
+      }),
+      completed: true,
+      lastCompletedDate: '2026-12-28',
+      streak: 6,
+    };
+
+    const res = syncQuestsWithPeriodSlots([course], PERIOD_PRESETS[1].slots); // 1-2 = 08:30-10:05
+    expect(res.updated).toBe(1);
+    const updated = res.quests[0];
+    expect(updated.startTime).toBe('08:30');
+    expect(updated.endTime).toBe('10:05');
+    expect(updated.id).toBe(course.id);
+    expect(updated.completed).toBe(true);
+    expect(updated.lastCompletedDate).toBe('2026-12-28');
+    expect(updated.streak).toBe(6);
+    expect(updated.subtasks).toEqual(course.subtasks);
+    expect(updated.description).toBe('携带草稿纸');
+  });
+});
+
+describe('grid-based university timetable parser', () => {
+  const slots = PERIOD_PRESETS[0].slots; // 1-2 = 08:00-09:40, 3-4 = 10:00-11:40, etc.
+
+  it('infers Sunday-first and Monday-first weekday headers and period labels', () => {
+    expect(parseWeekdayHeader('星期日')).toBe(0);
+    expect(parseWeekdayHeader('星期六')).toBe(6);
+    expect(inferWeekdayColumns([0, 1, null, 3, 4, 5, 6])).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(inferWeekdayColumns([null, 2, 3, 4, 5, 6, 0])).toEqual([1, 2, 3, 4, 5, 6, 0]);
+    expect(parsePeriodLabel('1 - 2', 0)).toEqual({ start: 1, end: 2 });
+    expect(parsePeriodLabel('l - 2', 0)).toEqual({ start: 1, end: 2 });
+    expect(parsePeriodLabel('5 - 6', 2)).toEqual({ start: 5, end: 6 });
+    expect(parsePeriodLabel('9 - 10', 4)).toEqual({ start: 9, end: 10 });
+    expect(parsePeriodLabel('11 - 12', 5)).toEqual({ start: 11, end: 12 });
+    expect(resolvePeriodTime({ start: 1, end: 2 }, slots)).toEqual({ startTime: '08:00', endTime: '09:40' });
+    expect(resolvePeriodTime({ start: 9, end: 10 }, slots)).toEqual({ startTime: '19:00', endTime: '20:40' });
+  });
+
+  it('accurately parses all 20 course blocks matching the uploaded timetable screenshot', () => {
+    const samples: Array<{
+      wd: number;
+      pr: { start: number; end: number };
+      text: string;
+      expectedTitle: string;
+      expectedStart: string;
+      expectedEnd: string;
+      expectedWeeks: number[];
+      expectedLoc?: string;
+    }> = [
+      { wd: 1, pr: { start: 1, end: 2 }, text: '复变函数与积分变换\n贺福利[副教授]\n3-12(周)\nC座311', expectedTitle: '复变函数与积分变换', expectedStart: '08:00', expectedEnd: '09:40', expectedWeeks: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12], expectedLoc: 'C座311' },
+      { wd: 2, pr: { start: 1, end: 2 }, text: '大学物理B（二）（信息类）\n徐富新[教授]\n3-18(周)\nA座401', expectedTitle: '大学物理B（二）（信息类）', expectedStart: '08:00', expectedEnd: '09:40', expectedWeeks: Array.from({ length: 16 }, (_, i) => i + 3), expectedLoc: 'A座401' },
+      { wd: 4, pr: { start: 1, end: 2 }, text: '形势与政策\n唐海波[教授]\n8,12(周)\nB座111', expectedTitle: '形势与政策', expectedStart: '08:00', expectedEnd: '09:40', expectedWeeks: [8, 12], expectedLoc: 'B座111' },
+      { wd: 6, pr: { start: 1, end: 2 }, text: '《周易》（双语）\n刘可红[讲师]\n17(周)\nA座104', expectedTitle: '《周易》（双语）', expectedStart: '08:00', expectedEnd: '09:40', expectedWeeks: [17], expectedLoc: 'A座104' },
+      { wd: 1, pr: { start: 3, end: 4 }, text: '体育（三）\n黄承[副教授]\n3-18(周)', expectedTitle: '体育（三）', expectedStart: '10:00', expectedEnd: '11:40', expectedWeeks: Array.from({ length: 16 }, (_, i) => i + 3), expectedLoc: undefined },
+      { wd: 4, pr: { start: 5, end: 6 }, text: '自动化专业导论\n王晓丽[教授],董密[教授],蒋朝辉[教授],王击[副教授]\n1-8(周)\nB座517', expectedTitle: '自动化专业导论', expectedStart: '14:00', expectedEnd: '15:40', expectedWeeks: [1, 2, 3, 4, 5, 6, 7, 8], expectedLoc: 'B座517' },
+      { wd: 4, pr: { start: 9, end: 10 }, text: '《周易》（双语）\n刘可红[讲师]\n3-9,11-18(周)\nB座308', expectedTitle: '《周易》（双语）', expectedStart: '19:00', expectedEnd: '20:40', expectedWeeks: [3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18], expectedLoc: 'B座308' },
+    ];
+
+    for (const s of samples) {
+      const parsed = parseCourseCellBlock(s.text, s.wd, s.pr, slots);
+      expect(parsed).not.toBeNull();
+      expect(parsed!.title).toBe(s.expectedTitle);
+      expect(parsed!.repeatDays).toEqual([s.wd]);
+      expect(parsed!.startTime).toBe(s.expectedStart);
+      expect(parsed!.endTime).toBe(s.expectedEnd);
+      expect(parsed!.activeWeeks).toEqual(s.expectedWeeks);
+      expect(parsed!.location).toBe(s.expectedLoc);
+      expect(parsed!.periodRange).toEqual(s.pr);
+      expect(parsed!.teacher).toBeTruthy();
+    }
+
+    // PE class should infer STR stat
+    const pe = parseCourseCellBlock('体育（三）\n黄承[副教授]\n3-18(周)', 1, { start: 3, end: 4 }, slots)!;
+    expect(pe.stat).toBe('STR');
+    // Multi-course dashed text backup split
+    const split = splitBlockTextByDashes('数字电子技术\n覃爱娜[教授]\n3-10(周)\nB座107\n--------------------\n数字电子技术\n覃爱娜[教授]\n11-18(周)\nB座208');
+    expect(split).toHaveLength(2);
+    const d1 = parseCourseCellBlock(split[0], 1, { start: 5, end: 6 }, slots)!;
+    const d2 = parseCourseCellBlock(split[1], 1, { start: 5, end: 6 }, slots)!;
+    // Disjoint week ranges in the same slot must NOT be marked as duplicates
+    const existing = [
+      createQuest({
+        title: d1.title,
+        kind: 'daily',
+        difficulty: 'B',
+        stat: 'INT',
+        startTime: d1.startTime,
+        endTime: d1.endTime,
+        location: d1.location,
+        repeatDays: d1.repeatDays,
+        activeWeeks: d1.activeWeeks,
+      }),
+    ];
+    const marked = markDuplicates([d1, d2], existing);
+    expect(marked[0].isDuplicate).toBe(true);
+    expect(marked[0].matchType).toBe('exact');
+    expect(marked[1].isDuplicate).toBe(false);
+    expect(marked[1].conflictAction).toBe('add');
+    expect(marked[1].selected).toBe(true);
+  });
+
+  it('detects faint 1px grid lines with missing top/right outer borders and splits dashed cells', () => {
+    const w = 800;
+    const h = 420;
+    const gray = new Uint8ClampedArray(w * h).fill(255);
+
+    // Draw faint #dcdcdc (220) grid lines omitting top (y=0) and right (x=799)
+    const yLines = [30, 130, 230, 330, 410];
+    const xLines = [4, 100, 200, 300, 400, 500, 600, 700];
+    for (const y of yLines) {
+      for (let x = 0; x < w; x += 1) gray[y * w + x] = 220;
+    }
+    for (const x of xLines) {
+      for (let y = 0; y < h; y += 1) gray[y * w + x] = 220;
+    }
+    // Put header text ink above y=30 and last column ink right of x=700
+    for (let x = 120; x < 680; x += 40) {
+      for (let dy = 10; dy < 18; dy += 1) gray[dy * w + x] = 60;
+    }
+    for (let y = 50; y < 90; y += 2) {
+      for (let x = 720; x < 760; x += 3) gray[y * w + x] = 60;
+    }
+
+    const grid = detectTableGridFromGray(gray, w, h);
+    expect(grid).not.toBeNull();
+    expect(grid!.colSpans).toHaveLength(8); // period col + 7 weekdays
+    expect(grid!.rowSpans).toHaveLength(5); // header + 4 period rows
+
+    // Draw two course blocks separated by a 1px dashed divider inside cell (x: 100..200, y: 130..230)
+    for (let y = 148; y < 168; y += 3) {
+      for (let x = 120; x < 170; x += 4) gray[y * w + x] = 60;
+    }
+    for (let x = 110; x < 190; x += 1) {
+      if (x % 3 !== 0) gray[180 * w + x] = 90; // dashed divider (>60% dark)
+    }
+    for (let y = 194; y < 214; y += 3) {
+      for (let x = 120; x < 170; x += 4) gray[y * w + x] = 60;
+    }
+
+    const splits = splitCellByDashedDividers(gray, w, 100, 130, 200, 230);
+    expect(splits).toHaveLength(2);
+    expect(splits[0].end).toBeLessThan(180);
+    expect(splits[1].start).toBeGreaterThan(180);
+  });
+});

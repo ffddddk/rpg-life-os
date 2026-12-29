@@ -1,3 +1,4 @@
+import { formatActiveWeeks } from './academic';
 import { addDays, pad2, toLocalDateKey, WEEKDAY_SHORT_ZH } from './dates';
 import { createQuest, makeId } from './quests';
 import type { Difficulty, ImportDraftItem, Quest, StatKey } from './types';
@@ -25,7 +26,7 @@ const ICS_DAY_MAP: Record<string, number> = {
 
 export function inferStat(text: string): StatKey {
   const lower = text.toLowerCase();
-  if (/跑|健身|力量|泳|球|运动|操|瑜伽|体测|拉伸|俯卧撑|run|gym|sport/.test(lower)) return 'STR';
+  if (/体育|跑|健身|力量|泳|球|运动|操|瑜伽|体测|拉伸|俯卧撑|run|gym|sport/.test(lower)) return 'STR';
   if (/实验|设计|画|写作|论文|剪辑|项目|代码|编程|开发|创作|code|design|lab/.test(lower)) return 'CRT';
   if (/开会|汇报|答辩|聚餐|面试|社交|联系|沟通|英语口语|展示|talk|meet/.test(lower)) return 'CHR';
   if (/番茄|专注|冥想|复盘|深度|自习|focus/.test(lower)) return 'FOC';
@@ -51,6 +52,16 @@ function sortedDaysKey(days?: number[]): string {
   return [...(days || [])].sort((a, b) => a - b).join(',');
 }
 
+function sortedWeeksKey(weeks?: number[]): string {
+  return [...new Set(weeks || [])].sort((a, b) => a - b).join(',');
+}
+
+function weeksOverlap(a?: number[], b?: number[]): boolean {
+  if (!a || a.length === 0 || !b || b.length === 0) return true;
+  const setB = new Set(b);
+  return a.some((w) => setB.has(w));
+}
+
 function formatExistingSummary(q: Quest): string {
   const parts: string[] = [];
   if (q.repeatDays && q.repeatDays.length > 0) {
@@ -60,6 +71,9 @@ function formatExistingSummary(q: Quest): string {
   }
   if (q.startTime) {
     parts.push(q.endTime ? `${q.startTime}–${q.endTime}` : q.startTime);
+  }
+  if (q.activeWeeks && q.activeWeeks.length > 0) {
+    parts.push(formatActiveWeeks(q.activeWeeks));
   }
   if (q.location) {
     parts.push(`@${q.location}`);
@@ -82,7 +96,7 @@ export function markDuplicates(drafts: ImportDraftItem[], existing: Quest[]): Im
 
   for (const q of existing) {
     const nt = normalizeTitle(q.title);
-    const ek = `${nt}|${q.startTime || ''}|${sortedDaysKey(q.repeatDays)}`;
+    const ek = `${nt}|${q.startTime || ''}|${sortedDaysKey(q.repeatDays)}|${sortedWeeksKey(q.activeWeeks)}`;
     if (!exactMap.has(ek)) exactMap.set(ek, q);
     const list = byTitleMap.get(nt) || [];
     list.push(q);
@@ -91,7 +105,7 @@ export function markDuplicates(drafts: ImportDraftItem[], existing: Quest[]): Im
 
   return drafts.map((d) => {
     const nt = normalizeTitle(d.title);
-    const ek = `${nt}|${d.startTime || ''}|${sortedDaysKey(d.repeatDays)}`;
+    const ek = `${nt}|${d.startTime || ''}|${sortedDaysKey(d.repeatDays)}|${sortedWeeksKey(d.activeWeeks)}`;
     const exactMatch = exactMap.get(ek);
     if (exactMatch) {
       return {
@@ -107,21 +121,35 @@ export function markDuplicates(drafts: ImportDraftItem[], existing: Quest[]): Im
 
     const candidates = byTitleMap.get(nt);
     if (candidates && candidates.length > 0) {
-      // Prefer a candidate with matching startTime or overlapping weekdays
+      // Only consider candidates whose activeWeeks overlap (disjoint week segments like 3-10周 vs 11-18周 are separate sessions!)
       const dDays = new Set(d.repeatDays || []);
-      const best =
-        candidates.find((c) => d.startTime && c.startTime === d.startTime) ||
-        candidates.find((c) => (c.repeatDays || []).some((wd) => dDays.has(wd))) ||
-        candidates[0];
-      return {
-        ...d,
-        isDuplicate: true,
-        matchedQuestId: best.id,
-        matchType: 'similar',
-        conflictAction: 'skip',
-        selected: false,
-        existingSummary: formatExistingSummary(best),
-      };
+      const sameSlotDisjoint = candidates.some(
+        (c) =>
+          c.startTime === d.startTime &&
+          sortedDaysKey(c.repeatDays) === sortedDaysKey(d.repeatDays) &&
+          !weeksOverlap(c.activeWeeks, d.activeWeeks)
+      );
+      if (!sameSlotDisjoint) {
+        const overlapping = candidates.filter((c) => {
+          const sameDays =
+            dDays.size === 0 || (c.repeatDays || []).some((wd) => dDays.has(wd));
+          return sameDays && weeksOverlap(c.activeWeeks, d.activeWeeks);
+        });
+        const best =
+          overlapping.find((c) => d.startTime && c.startTime === d.startTime) ||
+          overlapping[0];
+        if (best) {
+          return {
+            ...d,
+            isDuplicate: true,
+            matchedQuestId: best.id,
+            matchType: 'similar',
+            conflictAction: 'skip',
+            selected: false,
+            existingSummary: formatExistingSummary(best),
+          };
+        }
+      }
     }
 
     return {
@@ -182,6 +210,9 @@ export function applyMergeDraftsToQuests(existing: Quest[], drafts: ImportDraftI
           endTime: d.endTime ?? prev.endTime,
           location: d.location ?? prev.location,
           repeatDays: d.repeatDays && d.repeatDays.length > 0 ? [...d.repeatDays].sort((a, b) => a - b) : prev.repeatDays,
+          activeWeeks: d.activeWeeks && d.activeWeeks.length > 0 ? [...d.activeWeeks].sort((a, b) => a - b) : prev.activeWeeks,
+          teacher: d.teacher ?? prev.teacher,
+          periodRange: d.periodRange ?? prev.periodRange,
           tag: d.tag ?? prev.tag,
           // Explicitly preserve original history & progress fields
           id: prev.id,
@@ -210,6 +241,9 @@ export function applyMergeDraftsToQuests(existing: Quest[], drafts: ImportDraftI
         endTime: d.endTime,
         location: d.location,
         repeatDays: d.repeatDays,
+        activeWeeks: d.activeWeeks,
+        teacher: d.teacher,
+        periodRange: d.periodRange,
         tag: d.tag,
         color:
           d.stat === 'STR'

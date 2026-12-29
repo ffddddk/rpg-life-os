@@ -9,14 +9,20 @@ import {
   Eye,
   EyeOff,
   Plus,
+  RefreshCw,
   RotateCcw,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
+import {
+  clonePeriodSlots,
+  formatTermWeekBadge,
+  PERIOD_PRESETS,
+} from '../domain/academic';
 import { exportBackupJson } from '../domain/migrations';
 import { toLocalDateKey } from '../domain/dates';
-import type { PersonaTone } from '../domain/types';
+import type { PeriodSlot, PersonaTone } from '../domain/types';
 import { HOME_WIDGET_MAP } from '../registries/homeWidgetRegistry';
 import { NAV_MAP } from '../registries/navRegistry';
 import {
@@ -35,11 +41,13 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-type SettingsSection = 'layout' | 'persona' | 'portal' | 'data';
+type SettingsSection = 'layout' | 'academic' | 'persona' | 'portal' | 'data';
 
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const save = useGameStore((s) => s.save);
   const updatePreferences = useGameStore((s) => s.updatePreferences);
+  const updateAcademicConfig = useGameStore((s) => s.updateAcademicConfig);
+  const syncCourseTimesWithPeriods = useGameStore((s) => s.syncCourseTimesWithPeriods);
   const moveHomeWidget = useGameStore((s) => s.moveHomeWidget);
   const toggleHomeWidget = useGameStore((s) => s.toggleHomeWidget);
   const moveNavTab = useGameStore((s) => s.moveNavTab);
@@ -99,18 +107,19 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         </div>
 
         {/* Section tabs */}
-        <div className="grid grid-cols-4 gap-1 px-3 py-2 border-b text-xs" style={{ borderColor: 'var(--border)' }}>
+        <div className="grid grid-cols-5 gap-1 px-2.5 py-2 border-b text-[11px]" style={{ borderColor: 'var(--border)' }}>
           {[
-            { id: 'layout', label: '布局外观' },
-            { id: 'persona', label: '模块偏好' },
+            { id: 'layout', label: '外观' },
+            { id: 'academic', label: '课表学期' },
+            { id: 'persona', label: '偏好' },
             { id: 'portal', label: '传送门' },
-            { id: 'data', label: '备份诊断' },
+            { id: 'data', label: '备份' },
           ].map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setSection(s.id as SettingsSection)}
-              className="py-1.5 rounded-xl font-semibold transition-colors"
+              className="py-1.5 rounded-xl font-semibold transition-colors whitespace-nowrap"
               style={{
                 background: section === s.id ? 'var(--accent)' : 'transparent',
                 color: section === s.id ? 'var(--accent-fg)' : 'var(--text-muted)',
@@ -290,6 +299,193 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
               </button>
             </>
           )}
+
+          {section === 'academic' && (() => {
+            const ac = p.academic;
+            const todayKey = toLocalDateKey();
+            const todayWeekBadge = formatTermWeekBadge(todayKey, ac);
+            const updateSlot = (idx: number, patch: Partial<PeriodSlot>) => {
+              const next = ac.periodSlots.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+              updateAcademicConfig({ periodSlots: next });
+            };
+            const removeSlot = (idx: number) => {
+              if (ac.periodSlots.length <= 1) return;
+              updateAcademicConfig({ periodSlots: ac.periodSlots.filter((_, i) => i !== idx) });
+            };
+            const addSlot = () => {
+              const last = ac.periodSlots[ac.periodSlots.length - 1];
+              const nextStart = last ? last.endPeriod + 1 : 1;
+              const nextEnd = nextStart + 1;
+              updateAcademicConfig({
+                periodSlots: [
+                  ...ac.periodSlots,
+                  {
+                    id: `${nextStart}-${nextEnd}`,
+                    label: `${nextStart}-${nextEnd}节`,
+                    startPeriod: nextStart,
+                    endPeriod: nextEnd,
+                    startTime: '20:00',
+                    endTime: '21:40',
+                  },
+                ],
+              });
+            };
+
+            return (
+              <div className="space-y-4">
+                {/* Semester week 1 */}
+                <div className="p-3 rounded-2xl border space-y-2.5" style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-bold text-sm">学期第一周设置</div>
+                    {todayWeekBadge && (
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                      >
+                        今天 · {todayWeekBadge}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                    选择开学第 1 周的任意一天（自动对齐至该周周一），系统会持续计算后续所有日期的周次，并按课程周次（如 3-12周、8,12周）自动筛选显示。
+                  </p>
+                  <div className="grid grid-cols-[1fr_76px] gap-2">
+                    <div>
+                      <label className="text-[10px] font-semibold block mb-1" style={{ color: 'var(--text-muted)' }}>
+                        第 1 周起始日（周一）
+                      </label>
+                      <input
+                        type="date"
+                        value={ac.semesterStartDate || ''}
+                        onChange={(e) =>
+                          updateAcademicConfig({ semesterStartDate: e.target.value || undefined })
+                        }
+                        className="w-full px-2.5 py-2 rounded-xl border text-xs"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-semibold block mb-1" style={{ color: 'var(--text-muted)' }}>
+                        总周数
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={ac.totalWeeks}
+                        onChange={(e) =>
+                          updateAcademicConfig({
+                            totalWeeks: Math.max(1, Math.min(30, Number(e.target.value) || 20)),
+                          })
+                        }
+                        className="w-full px-2 py-2 rounded-xl border text-xs tabular-nums"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                      />
+                    </div>
+                  </div>
+                  {ac.semesterStartDate && (
+                    <button
+                      type="button"
+                      onClick={() => updateAcademicConfig({ semesterStartDate: undefined })}
+                      className="text-[10px] font-semibold"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      清除第 1 周设置（显示全部周次课程）
+                    </button>
+                  )}
+                </div>
+
+                {/* Period time presets */}
+                <div className="space-y-2">
+                  <div className="font-bold text-sm">预设课程节次时间</div>
+                  <div className="space-y-1.5">
+                    {PERIOD_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          updateAcademicConfig({ periodSlots: clonePeriodSlots(preset.slots) });
+                          showToast(`已切换为「${preset.name}」`, '可点下方按钮同步更新已有课程', 'info');
+                        }}
+                        className="w-full text-left p-2.5 rounded-xl border transition-colors"
+                        style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}
+                      >
+                        <div className="font-bold text-xs" style={{ color: 'var(--accent)' }}>
+                          {preset.name}
+                        </div>
+                        <div className="text-[10px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                          {preset.description}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Editable period rows */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs">自定义各节时间</span>
+                    <button
+                      type="button"
+                      onClick={addSlot}
+                      className="text-[11px] font-semibold inline-flex items-center gap-1"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      <Plus size={12} /> 新增节次
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {ac.periodSlots.map((slot, idx) => (
+                      <div
+                        key={`${slot.id}_${idx}`}
+                        className="flex items-center gap-1.5 p-2 rounded-xl border"
+                        style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}
+                      >
+                        <input
+                          value={slot.label}
+                          onChange={(e) => updateSlot(idx, { label: e.target.value })}
+                          className="w-16 px-1.5 py-1 rounded-lg border text-[11px] font-bold shrink-0"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                        />
+                        <input
+                          type="time"
+                          value={slot.startTime}
+                          onChange={(e) => updateSlot(idx, { startTime: e.target.value })}
+                          className="flex-1 min-w-0 px-1.5 py-1 rounded-lg border text-[11px] tabular-nums"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                        />
+                        <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>–</span>
+                        <input
+                          type="time"
+                          value={slot.endTime}
+                          onChange={(e) => updateSlot(idx, { endTime: e.target.value })}
+                          className="flex-1 min-w-0 px-1.5 py-1 rounded-lg border text-[11px] tabular-nums"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeSlot(idx)}
+                          disabled={ac.periodSlots.length <= 1}
+                          className="p-1 text-red-500 disabled:opacity-30 shrink-0"
+                          aria-label="删除节次"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => syncCourseTimesWithPeriods()}
+                    className="btn-accent w-full py-2.5 font-bold text-xs inline-flex items-center justify-center gap-1.5"
+                  >
+                    <RefreshCw size={13} /> 同步更新已导入课程时间（保留原记录）
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {section === 'persona' && (
             <>
@@ -592,7 +788,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      const text = JSON.stringify({ version: '1.0.0', schema: save.schemaVersion, logs: save.diagnostics }, null, 2);
+                      const text = JSON.stringify({ version: '1.2.0', schema: save.schemaVersion, logs: save.diagnostics }, null, 2);
                       navigator.clipboard?.writeText(text).catch(() => {});
                       showToast('诊断日志已复制', undefined, 'info');
                     }}

@@ -1,15 +1,17 @@
 import { Check, Clock, MapPin, Play, Plus } from 'lucide-react';
+import { formatActiveWeeks } from '../domain/academic';
 import { DIFFICULTY_META } from '../domain/balance';
 import { STAT_META } from '../domain/catalogs';
 import { getNowMinutes, parseTimeToMinutes } from '../domain/dates';
 import { getScheduledQuestsForDate, isQuestCompletedOnDate } from '../domain/quests';
-import type { Quest } from '../domain/types';
+import type { AcademicConfig, Quest } from '../domain/types';
 import { getPaletteColor } from '../registries/themeRegistry';
 
 interface DayTimelineViewProps {
   dateKey: string;
   isToday: boolean;
   quests: Quest[];
+  academic?: AcademicConfig;
   dayStartHour: number;
   dayEndHour: number;
   showCompleted: boolean;
@@ -25,6 +27,7 @@ export function DayTimelineView({
   dateKey,
   isToday,
   quests,
+  academic,
   dayStartHour,
   dayEndHour,
   showCompleted,
@@ -35,7 +38,7 @@ export function DayTimelineView({
   onQuickAdd,
   onOpenImport,
 }: DayTimelineViewProps) {
-  const items = getScheduledQuestsForDate(quests, dateKey, showCompleted);
+  const items = getScheduledQuestsForDate(quests, dateKey, showCompleted, academic);
   const nowMin = getNowMinutes();
   const minHour = Math.min(dayStartHour, ...items.map((q) => Math.floor((parseTimeToMinutes(q.startTime) ?? 23 * 60) / 60)));
   const maxHour = Math.max(dayEndHour, minHour + 4);
@@ -175,6 +178,9 @@ export function DayTimelineView({
                     <span className="inline-flex items-center gap-0.5 truncate max-w-[110px]">
                       <MapPin size={9} /> {quest.location}
                     </span>
+                  )}
+                  {quest.activeWeeks && quest.activeWeeks.length > 0 && (
+                    <span className="opacity-85">{formatActiveWeeks(quest.activeWeeks)}</span>
                   )}
                   <span style={{ color: stat.color }}>{stat.label}</span>
                 </div>

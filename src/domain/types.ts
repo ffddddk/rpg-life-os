@@ -46,6 +46,12 @@ export interface Quest {
   location?: string;
   /** Weekdays for recurring daily/course quests (0=Sun..6=Sat). Empty/undefined = every day for daily */
   repeatDays?: number[];
+  /** Optional teaching weeks this course is active (e.g. [3..12]). Empty/undefined = every week */
+  activeWeeks?: number[];
+  /** Optional teacher name(s) for course quests */
+  teacher?: string;
+  /** Optional class period range (e.g. { start: 1, end: 2 }) so period time changes can resync courses */
+  periodRange?: { start: number; end: number };
   /** Tag/category label (e.g. "课程", "作业", "运动") */
   tag?: string;
   /** Color accent key for schedule blocks */
@@ -212,6 +218,24 @@ export interface ActivityLog {
   goldEarned: number;
 }
 
+export interface PeriodSlot {
+  id: string;
+  label: string;
+  startPeriod: number;
+  endPeriod: number;
+  startTime: string; // HH:mm
+  endTime: string;   // HH:mm
+}
+
+export interface AcademicConfig {
+  /** Monday YYYY-MM-DD of semester Week 1 (undefined = not configured yet) */
+  semesterStartDate?: string;
+  /** Total teaching weeks in the semester (default 20) */
+  totalWeeks: number;
+  /** Class period time presets (e.g. 1-2 = 08:00-09:40) */
+  periodSlots: PeriodSlot[];
+}
+
 export interface UserPreferences {
   layoutPreset: LayoutPreset;
   themeMode: ThemeMode;
@@ -232,6 +256,7 @@ export interface UserPreferences {
   hiddenHomeWidgets: HomeWidgetId[];
   portalLinks: PortalLink[];
   showCompletedInSchedule: boolean;
+  academic: AcademicConfig;
 }
 
 export interface DiagnosticEntry {
@@ -288,6 +313,9 @@ export interface ImportDraftItem {
   endTime?: string;
   location?: string;
   repeatDays?: number[];
+  activeWeeks?: number[];
+  teacher?: string;
+  periodRange?: { start: number; end: number };
   tag?: string;
   isDuplicate: boolean;
   /** Matched existing quest id when importing into an existing schedule */

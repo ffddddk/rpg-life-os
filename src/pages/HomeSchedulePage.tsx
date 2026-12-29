@@ -15,9 +15,10 @@ import {
 import { CompanionStage } from '../components/CompanionStage';
 import { DayTimelineView } from '../components/DayTimelineView';
 import { WeekScheduleView } from '../components/WeekScheduleView';
+import { formatTermWeekBadge } from '../domain/academic';
 import { xpRequiredForLevel } from '../domain/balance';
 import { BOSS_CATALOG } from '../domain/catalogs';
-import { formatDayHeader, toLocalDateKey } from '../domain/dates';
+import { addDays, formatDayHeader, toLocalDateKey } from '../domain/dates';
 import { getDailyQuote } from '../domain/persona';
 import { getUnscheduledTodayQuests, isQuestCompletedOnDate } from '../domain/quests';
 import type { HomeWidgetId, Quest } from '../domain/types';
@@ -44,6 +45,7 @@ export function HomeSchedulePage({
   const todayKey = toLocalDateKey();
   const [subView, setSubView] = useState<'day' | 'week'>('day');
   const [activeDate, setActiveDate] = useState(todayKey);
+  const [weekAnchorDate, setWeekAnchorDate] = useState(todayKey);
 
   // Strict gesture isolation: ONLY swiping inside this Home container toggles Day <-> Week.
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
@@ -88,7 +90,11 @@ export function HomeSchedulePage({
   const bossDef = BOSS_CATALOG.find((b) => b.id === save.weeklyBoss.bossId) ?? BOSS_CATALOG[0];
   const bossPct = Math.min(100, Math.round((save.weeklyBoss.hp / save.weeklyBoss.maxHp) * 100));
   const primaryPortal = p.portalLinks[0] || { id: 'ag', label: 'Google Antigravity', url: 'https://antigravity.google' };
-  const unscheduled = getUnscheduledTodayQuests(save.quests, todayKey);
+  const unscheduled = getUnscheduledTodayQuests(save.quests, todayKey, p.academic);
+  const activeWeekBadge = formatTermWeekBadge(
+    subView === 'day' ? activeDate : weekAnchorDate,
+    p.academic
+  );
   const isMinimal = p.layoutPreset === 'minimal';
   const isDashboard = p.layoutPreset === 'dashboard';
 
@@ -319,9 +325,23 @@ export function HomeSchedulePage({
                 : '指定日期 · 左滑查看本周'
               : '当周总览 · 右滑返回今日'}
           </div>
-          <h1 className="text-lg font-extrabold tracking-tight truncate">
-            {subView === 'day' ? formatDayHeader(activeDate) : '当周时间安排'}
-          </h1>
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-lg font-extrabold tracking-tight truncate">
+              {subView === 'day' ? formatDayHeader(activeDate) : '当周时间安排'}
+            </h1>
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border"
+              style={{
+                background: activeWeekBadge ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                color: activeWeekBadge ? 'var(--accent)' : 'var(--text-muted)',
+                borderColor: activeWeekBadge ? 'var(--accent)' : 'var(--border)',
+              }}
+            >
+              {activeWeekBadge || '设置第1周'}
+            </button>
+          </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <button
@@ -361,7 +381,7 @@ export function HomeSchedulePage({
       >
         <button
           type="button"
-          onClick={() => { setSubView('day'); setActiveDate(todayKey); }}
+          onClick={() => { setSubView('day'); setActiveDate(todayKey); setWeekAnchorDate(todayKey); }}
           className="flex-1 py-1.5 rounded-xl text-xs font-bold transition-all"
           style={{
             background: subView === 'day' ? 'var(--bg-elevated)' : 'transparent',
@@ -394,6 +414,7 @@ export function HomeSchedulePage({
               dateKey={activeDate}
               isToday={activeDate === todayKey}
               quests={save.quests}
+              academic={p.academic}
               dayStartHour={p.dayStartHour}
               dayEndHour={p.dayEndHour}
               showCompleted={p.showCompletedInSchedule}
@@ -430,6 +451,7 @@ export function HomeSchedulePage({
               dateKey={activeDate}
               isToday={activeDate === todayKey}
               quests={save.quests}
+              academic={p.academic}
               dayStartHour={p.dayStartHour}
               dayEndHour={p.dayEndHour}
               showCompleted={p.showCompletedInSchedule}
@@ -447,9 +469,20 @@ export function HomeSchedulePage({
         <div className="animate-pop">
           <WeekScheduleView
             todayKey={todayKey}
+            weekAnchorDate={weekAnchorDate}
             selectedDate={activeDate}
             weekStart={p.weekStart}
             quests={save.quests}
+            academic={p.academic}
+            onShiftWeek={(delta) => {
+              const nextAnchor = addDays(weekAnchorDate, delta * 7);
+              setWeekAnchorDate(nextAnchor);
+              setActiveDate(nextAnchor);
+            }}
+            onResetToThisWeek={() => {
+              setWeekAnchorDate(todayKey);
+              setActiveDate(todayKey);
+            }}
             onSelectDay={(dk) => setActiveDate(dk)}
             onJumpToDayView={(dk) => {
               setActiveDate(dk);

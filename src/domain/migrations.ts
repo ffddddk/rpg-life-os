@@ -1,3 +1,4 @@
+import { DEFAULT_ACADEMIC_CONFIG, sanitizePeriodSlots } from './academic';
 import { DEFAULT_PORTAL_LINKS } from './catalogs';
 import { toLocalDateKey } from './dates';
 import {
@@ -60,6 +61,18 @@ export function validateAndMigrateSave(raw: unknown, todayKey = toLocalDateKey()
   if (!Array.isArray(prefs.portalLinks) || prefs.portalLinks.length === 0) {
     prefs.portalLinks = DEFAULT_PORTAL_LINKS.map((l) => ({ ...l }));
   }
+  const rawAcademic = obj.preferences?.academic;
+  prefs.academic = {
+    semesterStartDate:
+      rawAcademic?.semesterStartDate && /^\d{4}-\d{2}-\d{2}$/.test(rawAcademic.semesterStartDate)
+        ? rawAcademic.semesterStartDate
+        : undefined,
+    totalWeeks:
+      typeof rawAcademic?.totalWeeks === 'number' && rawAcademic.totalWeeks >= 1 && rawAcademic.totalWeeks <= 30
+        ? Math.round(rawAcademic.totalWeeks)
+        : DEFAULT_ACADEMIC_CONFIG.totalWeeks,
+    periodSlots: sanitizePeriodSlots(rawAcademic?.periodSlots),
+  };
 
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,

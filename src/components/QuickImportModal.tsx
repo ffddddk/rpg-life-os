@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  CalendarDays,
   Camera,
   Check,
   FileUp,
@@ -11,9 +12,19 @@ import {
   Type,
   X,
 } from 'lucide-react';
+import {
+  clonePeriodSlots,
+  formatActiveWeeks,
+  formatPeriodRange,
+  formatTermWeekBadge,
+  parseWeekRanges,
+  PERIOD_PRESETS,
+  resolvePeriodTime,
+} from '../domain/academic';
 import { STAT_META } from '../domain/catalogs';
 import { toLocalDateKey, WEEKDAY_SHORT_ZH } from '../domain/dates';
 import { markDuplicates, parseFreeTextToDrafts } from '../domain/importer';
+import { recognizeTimetableGridFromCanvas } from '../domain/timetableGrid';
 import type { Difficulty, ImportDraftItem, StatKey } from '../domain/types';
 import { autoDetectAndParse } from '../registries/importerRegistry';
 import { useGameStore } from '../state/useGameStore';
@@ -25,15 +36,15 @@ interface QuickImportModalProps {
 
 type ImportMode = 'ocr' | 'text' | 'file';
 
-const MAX_OCR_SIDE = 2000;
+const MAX_GRID_SIDE = 2400;
+const MAX_FALLBACK_SIDE = 2000;
 
-/**
- * Preprocess course schedule photo/screenshot on Canvas for higher OCR legibility.
- * - Supports 0/90/180/270 deg rotation for sideways photos.
- * - Downscales huge phone camera images (>2000px) to prevent WebView OOM.
- * - Gently upscales small screenshots for better character recognition.
- */
-async function preprocessImageForOcr(file: File, rotationDeg = 0): Promise<string> {
+/** Draws the selected photo/screenshot onto a rotated Canvas preserving thin grid borders. */
+async function loadRotatedCanvas(
+  file: File,
+  rotationDeg = 0,
+  maxSide = MAX_GRID_SIDE
+): Promise<HTMLCanvasElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -46,10 +57,8 @@ async function preprocessImageForOcr(file: File, rotationDeg = 0): Promise<strin
       const maxSrc = Math.max(srcW, srcH, 1);
 
       let scale = 1;
-      if (maxSrc > MAX_OCR_SIDE) {
-        scale = MAX_OCR_SIDE / maxSrc;
-      } else if (srcW < 1200) {
-        scale = Math.min(2, 1400 / Math.max(srcW, 1));
+      if (maxSrc > maxSide) {
+        scale = maxSide / maxSrc;
       }
 
       const drawW = Math.max(1, Math.round(srcW * scale));
@@ -74,18 +83,8 @@ async function preprocessImageForOcr(file: File, rotationDeg = 0): Promise<strin
       ctx.rotate((normalizedRot * Math.PI) / 180);
       ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();
-
-      const imageData = ctx.getImageData(0, 0, canvasW, canvasH);
-      const d = imageData.data;
-      // Grayscale + mild contrast boost for photographed/screenshot schedules
-      for (let i = 0; i < d.length; i += 4) {
-        const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-        const boosted = Math.max(0, Math.min(255, (gray - 128) * 1.35 + 132));
-        d[i] = d[i + 1] = d[i + 2] = boosted;
-      }
-      ctx.putImageData(imageData, 0, 0);
       URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/png'));
+      resolve(canvas);
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
@@ -95,6 +94,36 @@ async function preprocessImageForOcr(file: File, rotationDeg = 0): Promise<strin
   });
 }
 
+/** Preprocesses a non-grid screenshot on Canvas for free-text OCR fallback. */
+function canvasToHighContrastUrl(src: HTMLCanvasElement): string {
+  const maxSrc = Math.max(src.width, src.height, 1);
+  let scale = 1;
+  if (maxSrc > MAX_FALLBACK_SIDE) {
+    scale = MAX_FALLBACK_SIDE / maxSrc;
+  } else if (src.width < 1200) {
+    scale = Math.min(2, 1400 / Math.max(src.width, 1));
+  }
+  const w = Math.max(1, Math.round(src.width * scale));
+  const h = Math.max(1, Math.round(src.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return src.toDataURL('image/png');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(src, 0, 0, w, h);
+  const imageData = ctx.getImageData(0, 0, w, h);
+  const d = imageData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const boosted = Math.max(0, Math.min(255, (gray - 128) * 1.35 + 132));
+    d[i] = d[i + 1] = d[i + 2] = boosted;
+  }
+  ctx.putImageData(imageData, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
 const SAMPLE_TEXT = `周一 08:30-10:05 信号与系统 @教一105
 周三 14:00-15:40 数据结构实验 @实验楼302
 明天 截止 电子电路实验报告 #作业 A
@@ -102,6 +131,8 @@ const SAMPLE_TEXT = `周一 08:30-10:05 信号与系统 @教一105
 
 export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
   const quests = useGameStore((s) => s.save.quests);
+  const academic = useGameStore((s) => s.save.preferences.academic);
+  const updateAcademicConfig = useGameStore((s) => s.updateAcademicConfig);
   const importDrafts = useGameStore((s) => s.importDrafts);
   const showToast = useGameStore((s) => s.showToast);
 
@@ -119,7 +150,6 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
   const imgInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Clean up object URL when preview changes or unmounts
   useEffect(() => {
     return () => {
       if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
@@ -127,6 +157,10 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
   }, [photoPreviewUrl]);
 
   if (!open) return null;
+
+  const todayKey = toLocalDateKey();
+  const todayWeekBadge = formatTermWeekBadge(todayKey, academic);
+  const firstSlot = academic.periodSlots[0];
 
   const applyParsed = (items: ImportDraftItem[]) => {
     const marked = markDuplicates(items, quests);
@@ -136,18 +170,60 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
     }
   };
 
+  const applyPeriodPresetQuick = (presetId: string) => {
+    const preset = PERIOD_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    const nextSlots = clonePeriodSlots(preset.slots);
+    updateAcademicConfig({ periodSlots: nextSlots });
+    // Immediately remap any previewed drafts that carry periodRange
+    if (drafts.length > 0) {
+      const remapped = drafts.map((d) => {
+        if (!d.periodRange) return d;
+        const resolved = resolvePeriodTime(d.periodRange, nextSlots);
+        return resolved ? { ...d, startTime: resolved.startTime, endTime: resolved.endTime } : d;
+      });
+      setDrafts(markDuplicates(remapped, quests));
+    }
+    showToast(`已应用「${preset.name}」`, '预览中的节次时间已同步更新', 'info');
+  };
+
   const runOcrOnFile = async (file: File, rotationDeg: number) => {
     setOcrLoading(true);
     setOcrProgress(5);
-    setOcrStatus('正在优化照片尺寸与对比度...');
+    setOcrStatus('正在检测课表网格结构...');
     try {
-      const processedUrl = await preprocessImageForOcr(file, rotationDeg);
-      setOcrStatus('正在加载本地 OCR 引擎（首次需联网缓存中文字库）...');
+      const canvas = await loadRotatedCanvas(file, rotationDeg, MAX_GRID_SIDE);
+
+      // 1. Try precision grid-based timetable OCR first
+      const gridResult = await recognizeTimetableGridFromCanvas(
+        canvas,
+        academic.periodSlots,
+        (status, progress) => {
+          setOcrStatus(status);
+          setOcrProgress(progress);
+        }
+      );
+
+      if (gridResult.isGrid && gridResult.drafts.length > 0) {
+        setRawText(gridResult.rawText);
+        applyParsed(gridResult.drafts);
+        showToast(
+          `课表识别完成（共 ${gridResult.drafts.length} 门次）`,
+          `已按 ${gridResult.stats.rows}×${gridResult.stats.cols} 网格逐格解析并匹配节次时间`,
+          'loot'
+        );
+        return;
+      }
+
+      // 2. Fallback to full-image OCR for non-grid screenshots/notes
+      setOcrStatus('未检测到标准表格边框，切换为自由文本识别...');
+      setOcrProgress(20);
+      const processedUrl = canvasToHighContrastUrl(canvas);
       const Tesseract = await import('tesseract.js');
       const result = await Tesseract.recognize(processedUrl, 'chi_sim+eng', {
         logger: (m) => {
           if (typeof m.progress === 'number') {
-            setOcrProgress(Math.round(10 + m.progress * 88));
+            setOcrProgress(Math.round(20 + m.progress * 78));
           }
           if (m.status) {
             const label =
@@ -162,10 +238,10 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
       });
       const text = result.data.text || '';
       setRawText(text);
-      const parsed = parseFreeTextToDrafts(text, toLocalDateKey(), 'ocr');
+      const parsed = parseFreeTextToDrafts(text, todayKey, 'ocr');
       applyParsed(parsed);
       if (parsed.length > 0) {
-        setMode('text'); // move to editable text + preview so user can fix OCR typos
+        setMode('text');
         showToast('识别完成', '已自动比对原课表，请核对后安全合并', 'loot');
       } else {
         showToast('识别完成但未提取到课程', '可尝试旋转照片重试，或手动修改识别文字', 'warn');
@@ -196,7 +272,7 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
     try {
       const content = await file.text();
       setRawText(content.slice(0, 1200));
-      applyParsed(autoDetectAndParse(content, file.name, toLocalDateKey()));
+      applyParsed(autoDetectAndParse(content, file.name, todayKey));
     } catch (err) {
       showToast('文件读取失败', err instanceof Error ? err.message : '格式不支持', 'warn');
     }
@@ -227,8 +303,12 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
     );
   };
 
-  const addCount = drafts.filter((d) => d.selected && (d.conflictAction ?? (d.matchedQuestId ? 'skip' : 'add')) === 'add').length;
-  const updateCount = drafts.filter((d) => d.selected && d.conflictAction === 'update' && d.matchedQuestId).length;
+  const addCount = drafts.filter(
+    (d) => d.selected && (d.conflictAction ?? (d.matchedQuestId ? 'skip' : 'add')) === 'add'
+  ).length;
+  const updateCount = drafts.filter(
+    (d) => d.selected && d.conflictAction === 'update' && d.matchedQuestId
+  ).length;
   const skipCount = drafts.length - addCount - updateCount;
   const matchedCount = drafts.filter((d) => Boolean(d.matchedQuestId)).length;
   const actionTotal = addCount + updateCount;
@@ -274,7 +354,7 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
             <div>
               <h3 className="font-bold text-sm leading-tight">魔法抄录台 · 智能导入</h3>
               <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
-                拍照 / 截图 / 文本 / .ics / .csv · 增量合并保留原记录
+                表格课表逐格识别 · 增量合并保留原记录
               </p>
             </div>
           </div>
@@ -321,6 +401,64 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
         <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
           {mode === 'ocr' && (
             <div className="space-y-3">
+              {/* Quick semester week 1 & period time bar */}
+              <div
+                className="rounded-2xl border p-2.5 space-y-2 text-[10px]"
+                style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 font-bold text-[11px]">
+                    <CalendarDays size={12} style={{ color: 'var(--accent)' }} />
+                    学期与节次预设
+                  </span>
+                  <span style={{ color: todayWeekBadge ? 'var(--accent)' : 'var(--text-muted)' }}>
+                    {todayWeekBadge ? `今天 · ${todayWeekBadge}` : '未设第1周'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="shrink-0" style={{ color: 'var(--text-muted)' }}>第1周:</label>
+                  <input
+                    type="date"
+                    value={academic.semesterStartDate || ''}
+                    onChange={(e) =>
+                      updateAcademicConfig({ semesterStartDate: e.target.value || undefined })
+                    }
+                    className="flex-1 min-w-0 px-2 py-1 rounded-lg border text-[10px]"
+                    style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                  />
+                </div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  {PERIOD_PRESETS.map((preset) => {
+                    const active =
+                      firstSlot?.startTime === preset.slots[0].startTime &&
+                      firstSlot?.endTime === preset.slots[0].endTime &&
+                      academic.periodSlots[2]?.startTime === preset.slots[2].startTime;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyPeriodPresetQuick(preset.id)}
+                        className="px-2 py-1 rounded-lg border font-semibold"
+                        style={{
+                          background: active ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                          color: active ? 'var(--accent)' : 'var(--text-muted)',
+                          borderColor: active ? 'var(--accent)' : 'var(--border)',
+                        }}
+                      >
+                        {preset.id === 'std_800'
+                          ? '8:00起 (08:00–09:40)'
+                          : preset.id === 'std_830'
+                            ? '8:30起'
+                            : '午间13:30'}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ color: 'var(--text-muted)' }}>
+                  识别出节次后将自动按此时间排课（如 {firstSlot?.label || '1-2节'} → {firstSlot?.startTime || '08:00'}–{firstSlot?.endTime || '09:40'}）。可在「设置 → 课表学期」精细修改每节时间。
+                </div>
+              </div>
+
               {/* Dual action buttons: Camera capture + Gallery pick */}
               <div className="grid grid-cols-2 gap-2.5">
                 <button
@@ -347,12 +485,12 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                   <ImagePlus size={26} className="mx-auto" style={{ color: 'var(--accent)' }} />
                   <div className="font-bold text-xs">相册选图</div>
                   <p className="text-[10px] leading-snug" style={{ color: 'var(--text-muted)' }}>
-                    从相册选择课表截图或已拍照片
+                    支持教务表格课表截图（自动分格）
                   </p>
                 </button>
               </div>
 
-              {/* Hidden file inputs: camera forces direct photo capture on Android */}
+              {/* Hidden file inputs */}
               <input
                 ref={cameraInputRef}
                 type="file"
@@ -415,9 +553,9 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
 
               {ocrLoading && (
                 <div className="p-3 rounded-xl space-y-2" style={{ background: 'var(--bg-subtle)' }}>
-                  <div className="flex justify-between text-xs font-semibold">
-                    <span>{ocrStatus}</span>
-                    <span>{ocrProgress}%</span>
+                  <div className="flex justify-between text-xs font-semibold gap-2">
+                    <span className="truncate">{ocrStatus}</span>
+                    <span className="shrink-0 tabular-nums">{ocrProgress}%</span>
                   </div>
                   <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--border)' }}>
                     <div
@@ -430,10 +568,10 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
 
               <div className="text-[11px] p-2.5 rounded-xl leading-relaxed space-y-1" style={{ background: 'var(--bg)', color: 'var(--text-muted)' }}>
                 <div>
-                  📷 <strong>拍照小窍门</strong>：尽量正对课表、光线充足；若拍歪了可点「旋转」后点「重新识别」。大图会自动压缩到清晰范围防止卡顿。
+                  ✨ <strong>表格课表精准模式</strong>：自动识别星期表头、左侧节次栏（如 1-2）、单元格内虚线分隔的多门课、周次（如 3-12周 / 8,12周 / 17周）、教师与教室。
                 </div>
                 <div>
-                  🔒 <strong>首次提示</strong>：中文字库首次需联网缓存，之后可完全离线使用；导入不会覆盖原有打卡与连胜记录。
+                  🔒 <strong>首次提示</strong>：中文字库首次需联网缓存，之后离线可用；同课程不同周次段（如 3-10周 与 11-18周）会自动分别保留。
                 </div>
               </div>
             </div>
@@ -447,7 +585,7 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                   type="button"
                   onClick={() => {
                     setRawText(SAMPLE_TEXT);
-                    applyParsed(parseFreeTextToDrafts(SAMPLE_TEXT, toLocalDateKey(), 'text'));
+                    applyParsed(parseFreeTextToDrafts(SAMPLE_TEXT, todayKey, 'text'));
                   }}
                   className="font-semibold"
                   style={{ color: 'var(--accent)' }}
@@ -465,7 +603,7 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
               />
               <button
                 type="button"
-                onClick={() => applyParsed(parseFreeTextToDrafts(rawText, toLocalDateKey(), photoFile ? 'ocr' : 'text'))}
+                onClick={() => applyParsed(parseFreeTextToDrafts(rawText, todayKey, photoFile ? 'ocr' : 'text'))}
                 className="btn-soft w-full py-2 text-xs font-bold"
               >
                 智能解析成预览清单
@@ -509,7 +647,7 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
               >
                 <ShieldCheck size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
                 <div>
-                  <strong>安全增量合并</strong>：原有未提及的课表与任务会全部保留；匹配到原课程时，选「更新信息」仅修改时间/教室等元数据，<strong>保留原打卡、连胜、子任务与备注</strong>。
+                  <strong>安全增量合并</strong>：原有未提及的课表与任务会全部保留；匹配到原课程时，选「更新信息」仅修改时间/教室/周次等元数据，<strong>保留原打卡、连胜、子任务与备注</strong>。
                 </div>
               </div>
 
@@ -552,7 +690,11 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                           return {
                             ...d,
                             selected: true,
-                            conflictAction: d.matchedQuestId ? (d.conflictAction === 'skip' ? 'update' : d.conflictAction || 'update') : 'add',
+                            conflictAction: d.matchedQuestId
+                              ? d.conflictAction === 'skip'
+                                ? 'update'
+                                : d.conflictAction || 'update'
+                              : 'add',
                           };
                         })
                       );
@@ -653,6 +795,14 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                           周{d.repeatDays.map((w) => WEEKDAY_SHORT_ZH[w]).join('/')}
                         </span>
                       )}
+                      {d.periodRange && (
+                        <span
+                          className="px-1.5 py-0.5 rounded font-semibold"
+                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          {formatPeriodRange(d.periodRange)}
+                        </span>
+                      )}
                       {d.startTime && (
                         <span className="px-1.5 py-0.5 rounded tabular-nums" style={{ background: 'var(--bg-subtle)' }}>
                           {d.startTime}{d.endTime ? `–${d.endTime}` : ''}
@@ -663,6 +813,28 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                           @{d.location}
                         </span>
                       )}
+                      {d.teacher && (
+                        <span className="px-1.5 py-0.5 rounded truncate max-w-[120px]" style={{ background: 'var(--bg-subtle)' }}>
+                          {d.teacher}
+                        </span>
+                      )}
+                      <input
+                        type="text"
+                        defaultValue={formatActiveWeeks(d.activeWeeks)}
+                        key={`${d.id}_${(d.activeWeeks || []).join(',')}`}
+                        placeholder="周次(如3-12周)"
+                        onBlur={(e) => {
+                          const val = e.target.value.trim();
+                          if (!val) {
+                            updateDraft(d.id, { activeWeeks: undefined });
+                            return;
+                          }
+                          const parsed = parseWeekRanges(val);
+                          if (parsed) updateDraft(d.id, { activeWeeks: parsed });
+                        }}
+                        className="w-20 px-1.5 py-0.5 rounded border text-[10px]"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                      />
                       <select
                         value={d.kind}
                         onChange={(e) => updateDraft(d.id, { kind: e.target.value as ImportDraftItem['kind'] })}

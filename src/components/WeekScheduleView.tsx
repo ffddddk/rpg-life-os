@@ -1,4 +1,5 @@
-import { Calendar, MapPin } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import { formatActiveWeeks, formatTermWeekBadge } from '../domain/academic';
 import {
   formatMonthDay,
   getWeekday,
@@ -7,49 +8,92 @@ import {
   WEEKDAY_SHORT_ZH,
 } from '../domain/dates';
 import { getScheduledQuestsForDate, isQuestCompletedOnDate } from '../domain/quests';
-import type { Quest, WeekStart } from '../domain/types';
+import type { AcademicConfig, Quest, WeekStart } from '../domain/types';
 import { getPaletteColor } from '../registries/themeRegistry';
 
 interface WeekScheduleViewProps {
   todayKey: string;
+  weekAnchorDate: string;
   selectedDate: string;
   weekStart: WeekStart;
   quests: Quest[];
+  academic?: AcademicConfig;
+  onShiftWeek: (deltaWeeks: number) => void;
+  onResetToThisWeek: () => void;
   onSelectDay: (dateKey: string) => void;
   onJumpToDayView: (dateKey: string) => void;
 }
 
 export function WeekScheduleView({
   todayKey,
+  weekAnchorDate,
   selectedDate,
   weekStart,
   quests,
+  academic,
+  onShiftWeek,
+  onResetToThisWeek,
   onSelectDay,
   onJumpToDayView,
 }: WeekScheduleViewProps) {
-  const weekDates = getWeekDates(todayKey, weekStart);
+  const weekDates = getWeekDates(weekAnchorDate, weekStart);
+  const currentWeekDates = getWeekDates(todayKey, weekStart);
+  const isCurrentWeek = weekDates[0] === currentWeekDates[0];
+  const weekBadge = formatTermWeekBadge(weekDates[3] || weekDates[0], academic);
   const totalWeekItems = weekDates.reduce(
-    (sum, dk) => sum + getScheduledQuestsForDate(quests, dk, true).length,
+    (sum, dk) => sum + getScheduledQuestsForDate(quests, dk, true, academic).length,
     0
   );
 
   return (
     <div className="space-y-3">
       {/* Week strip header */}
-      <div className="card-surface p-3">
-        <div className="flex items-center justify-between mb-2.5 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-bold">
-            <Calendar size={14} style={{ color: 'var(--accent)' }} />
-            当周安排（{formatMonthDay(weekDates[0])} – {formatMonthDay(weekDates[6])}）
-          </span>
-          <span style={{ color: 'var(--text-muted)' }}>共 {totalWeekItems} 节</span>
+      <div className="card-surface p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Calendar size={14} style={{ color: 'var(--accent)' }} className="shrink-0" />
+            <span className="font-bold truncate">
+              {weekBadge ? `${weekBadge} · ` : ''}
+              {formatMonthDay(weekDates[0])}–{formatMonthDay(weekDates[6])}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => onShiftWeek(-1)}
+              aria-label="上一周"
+              className="p-1 rounded-lg border"
+              style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}
+            >
+              <ChevronLeft size={13} />
+            </button>
+            {!isCurrentWeek && (
+              <button
+                type="button"
+                onClick={onResetToThisWeek}
+                className="px-2 py-0.5 rounded-lg text-[10px] font-bold"
+                style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                本周
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onShiftWeek(1)}
+              aria-label="下一周"
+              className="p-1 rounded-lg border"
+              style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}
+            >
+              <ChevronRight size={13} />
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-7 gap-1">
           {weekDates.map((dk) => {
             const wd = getWeekday(dk);
             const dayNum = Number(dk.slice(8, 10));
-            const dayItems = getScheduledQuestsForDate(quests, dk, true);
+            const dayItems = getScheduledQuestsForDate(quests, dk, true, academic);
             const isToday = dk === todayKey;
             const isSelected = dk === selectedDate;
 
@@ -91,14 +135,14 @@ export function WeekScheduleView({
       {/* Compact 7-day timetable grid */}
       <div className="card-surface p-3 space-y-2.5">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-bold">一周总览课表</span>
+          <span className="font-bold">一周总览课表（共 {totalWeekItems} 节）</span>
           <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>点日期列展开当日时间轴</span>
         </div>
 
         <div className="space-y-2">
           {weekDates.map((dk) => {
             const wd = getWeekday(dk);
-            const items = getScheduledQuestsForDate(quests, dk, true);
+            const items = getScheduledQuestsForDate(quests, dk, true, academic);
             const isToday = dk === todayKey;
 
             return (
@@ -147,11 +191,17 @@ export function WeekScheduleView({
                               <span className={`font-semibold truncate block ${done ? 'line-through' : ''}`}>
                                 {q.title}
                               </span>
-                              {q.location && (
-                                <span className="inline-flex items-center gap-0.5 text-[9px]" style={{ color: 'var(--text-muted)' }}>
-                                  <MapPin size={8} /> {q.location}
-                                </span>
-                              )}
+                              <div className="flex items-center flex-wrap gap-x-2 text-[9px]" style={{ color: 'var(--text-muted)' }}>
+                                {q.location && (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <MapPin size={8} /> {q.location}
+                                  </span>
+                                )}
+                                {q.activeWeeks && q.activeWeeks.length > 0 && (
+                                  <span>{formatActiveWeeks(q.activeWeeks)}</span>
+                                )}
+                                {q.teacher && <span className="truncate max-w-[100px]">{q.teacher}</span>}
+                              </div>
                             </div>
                             <span className="text-[10px] tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
                               {q.startTime}{q.endTime ? `–${q.endTime}` : ''}

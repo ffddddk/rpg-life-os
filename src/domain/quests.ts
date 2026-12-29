@@ -1,3 +1,4 @@
+import { getTermWeekNumber, isCourseActiveInWeek } from './academic';
 import {
   aggregateBonuses,
   applyXpAndLevelUp,
@@ -12,6 +13,7 @@ import { BOSS_CATALOG, createEquipment } from './catalogs';
 import { diffDays, getWeekday, getWeekKey, parseTimeToMinutes } from './dates';
 import { getCompleteMessage } from './persona';
 import type {
+  AcademicConfig,
   ActivityLog,
   Difficulty,
   LootResult,
@@ -34,6 +36,9 @@ export interface CreateQuestInput {
   endTime?: string;
   location?: string;
   repeatDays?: number[];
+  activeWeeks?: number[];
+  teacher?: string;
+  periodRange?: { start: number; end: number };
   tag?: string;
   color?: PaletteId;
   subtasks?: string[];
@@ -56,6 +61,12 @@ export function createQuest(input: CreateQuestInput, nowIso = new Date().toISOSt
     endTime: input.endTime || undefined,
     location: input.location?.trim() || undefined,
     repeatDays: input.repeatDays && input.repeatDays.length > 0 ? [...new Set(input.repeatDays)].sort() : undefined,
+    activeWeeks:
+      input.activeWeeks && input.activeWeeks.length > 0
+        ? [...new Set(input.activeWeeks)].sort((a, b) => a - b)
+        : undefined,
+    teacher: input.teacher?.trim() || undefined,
+    periodRange: input.periodRange ? { start: input.periodRange.start, end: input.periodRange.end } : undefined,
     tag: input.tag?.trim() || undefined,
     color: input.color,
     subtasks: (input.subtasks || [])
@@ -76,11 +87,15 @@ export function isQuestCompletedOnDate(quest: Quest, dateKey: string): boolean {
 }
 
 /** Determine whether a quest applies to a specific calendar date */
-export function isQuestOnDate(quest: Quest, dateKey: string): boolean {
+export function isQuestOnDate(quest: Quest, dateKey: string, academic?: AcademicConfig): boolean {
   const wd = getWeekday(dateKey);
   if (quest.kind === 'daily') {
     if (quest.repeatDays && quest.repeatDays.length > 0) {
-      return quest.repeatDays.includes(wd);
+      if (!quest.repeatDays.includes(wd)) return false;
+    }
+    if (quest.activeWeeks && quest.activeWeeks.length > 0 && academic?.semesterStartDate) {
+      const weekNum = getTermWeekNumber(dateKey, academic.semesterStartDate);
+      return isCourseActiveInWeek(quest.activeWeeks, weekNum);
     }
     return true;
   }
@@ -94,19 +109,24 @@ export function isQuestOnDate(quest: Quest, dateKey: string): boolean {
 export function getScheduledQuestsForDate(
   quests: Quest[],
   dateKey: string,
-  includeCompleted = true
+  includeCompleted = true,
+  academic?: AcademicConfig
 ): Quest[] {
   return quests
-    .filter((q) => Boolean(q.startTime) && isQuestOnDate(q, dateKey))
+    .filter((q) => Boolean(q.startTime) && isQuestOnDate(q, dateKey, academic))
     .filter((q) => includeCompleted || !isQuestCompletedOnDate(q, dateKey))
     .sort((a, b) => (parseTimeToMinutes(a.startTime) ?? 0) - (parseTimeToMinutes(b.startTime) ?? 0));
 }
 
 /** Unscheduled todos relevant for today (side/main due today or without dueDate, or dailies without time) */
-export function getUnscheduledTodayQuests(quests: Quest[], todayKey: string): Quest[] {
+export function getUnscheduledTodayQuests(
+  quests: Quest[],
+  todayKey: string,
+  academic?: AcademicConfig
+): Quest[] {
   return quests.filter((q) => {
     if (q.startTime) return false;
-    if (q.kind === 'daily') return isQuestOnDate(q, todayKey);
+    if (q.kind === 'daily') return isQuestOnDate(q, todayKey, academic);
     if (q.completed) return q.completedAt?.slice(0, 10) === todayKey;
     return !q.dueDate || q.dueDate <= todayKey;
   });

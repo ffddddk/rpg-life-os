@@ -1,3 +1,4 @@
+import { DEFAULT_ACADEMIC_CONFIG, clonePeriodSlots } from './academic';
 import {
   BOSS_CATALOG,
   createEquipment,
@@ -37,6 +38,11 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   hiddenHomeWidgets: [],
   portalLinks: DEFAULT_PORTAL_LINKS.map((l) => ({ ...l })),
   showCompletedInSchedule: true,
+  academic: {
+    semesterStartDate: undefined,
+    totalWeeks: DEFAULT_ACADEMIC_CONFIG.totalWeeks,
+    periodSlots: clonePeriodSlots(DEFAULT_ACADEMIC_CONFIG.periodSlots),
+  },
 };
 
 export function createSeedSave(todayKey = toLocalDateKey()): SaveData {
