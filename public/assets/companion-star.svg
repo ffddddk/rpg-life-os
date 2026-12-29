@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#fff9eb"/>
+      <stop offset="70%" stop-color="#f6e7d1"/>
+      <stop offset="100%" stop-color="#edd5b3"/>
+    </radialGradient>
+    <linearGradient id="bodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff8e1"/>
+      <stop offset="65%" stop-color="#ffd580"/>
+      <stop offset="100%" stop-color="#f4a942"/>
+    </linearGradient>
+    <linearGradient id="sproutGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2f855a"/>
+      <stop offset="100%" stop-color="#68d391"/>
+    </linearGradient>
+  </defs>
+  <rect width="200" height="200" rx="44" fill="url(#bgGlow)"/>
+  <!-- Floating sparkles -->
+  <circle cx="38" cy="48" r="4" fill="#f59e0b" opacity="0.65"/>
+  <circle cx="164" cy="44" r="3.2" fill="#e07a22" opacity="0.55"/>
+  <path d="M154 78 l3 7 7 3 -7 3 -3 7 -3-7 -7-3 7-3z" fill="#f59e0b" opacity="0.8"/>
+  <path d="M46 112 l2.2 5.2 5.2 2.2 -5.2 2.2 -2.2 5.2 -2.2-5.2 -5.2-2.2 5.2-2.2z" fill="#fb923c" opacity="0.7"/>
+  <!-- Soft shadow -->
+  <ellipse cx="100" cy="164" rx="44" ry="10" fill="#c97a2b" opacity="0.18"/>
+  <!-- Sprout stem and leaves -->
+  <path d="M100 62 Q100 40 94 30" stroke="#2f855a" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <ellipse cx="81" cy="34" rx="14" ry="7.5" transform="rotate(-28 81 34)" fill="url(#sproutGrad)"/>
+  <ellipse cx="114" cy="33" rx="13" ry="7" transform="rotate(24 114 33)" fill="url(#sproutGrad)"/>
+  <!-- Cute star-droplet body -->
+  <path d="M100 54 C132 54 152 80 152 114 C152 145 130 160 100 160 C70 160 48 145 48 114 C48 80 68 54 100 54Z"
+        fill="url(#bodyGrad)" stroke="#b3651d" stroke-width="3.5"/>
+  <!-- Highlight -->
+  <ellipse cx="76" cy="84" rx="10" ry="6" transform="rotate(-28 76 84)" fill="#ffffff" opacity="0.65"/>
+  <!-- Eyes -->
+  <ellipse cx="82" cy="108" rx="6.5" ry="8" fill="#3a2618"/>
+  <ellipse cx="118" cy="108" rx="6.5" ry="8" fill="#3a2618"/>
+  <circle cx="84.5" cy="105" r="2.6" fill="#ffffff"/>
+  <circle cx="120.5" cy="105" r="2.6" fill="#ffffff"/>
+  <!-- Blush -->
+  <ellipse cx="67" cy="120" rx="8" ry="4.5" fill="#f08080" opacity="0.48"/>
+  <ellipse cx="133" cy="120" rx="8" ry="4.5" fill="#f08080" opacity="0.48"/>
+  <!-- Smile -->
+  <path d="M90 123 Q100 133 110 123" stroke="#3a2618" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+  <!-- Tiny mini notebook held on right side -->
+  <rect x="122" y="128" width="24" height="28" rx="4" transform="rotate(-12 122 128)" fill="#c97a2b" stroke="#6e3a10" stroke-width="2.5"/>
+  <rect x="127" y="133" width="14" height="5" rx="2" transform="rotate(-12 127 133)" fill="#fff6df"/>
+  <!-- Tiny pencil on left side -->
+  <g transform="translate(56 126) rotate(28)">
+    <rect x="-4" y="0" width="8" height="26" rx="2" fill="#f59e0b" stroke="#6e3a10" stroke-width="2"/>
+    <polygon points="-4,26 4,26 0,34" fill="#fde68a" stroke="#6e3a10" stroke-width="2"/>
+  </g>
+</svg>
