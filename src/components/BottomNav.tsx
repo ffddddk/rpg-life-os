@@ -36,13 +36,13 @@ export function BottomNav() {
               type="button"
               onClick={() => setActiveTab(tabId)}
               aria-current={isActive ? 'page' : undefined}
-              className="relative flex-1 flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95"
+              className="relative flex-1 flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-xl"
               style={{
                 color: isActive ? 'var(--accent)' : 'var(--text-muted)',
               }}
             >
               <span
-                className="relative flex items-center justify-center px-3.5 py-1 transition-all"
+                className="relative flex items-center justify-center px-3.5 py-1 transition-colors duration-100"
                 style={{
                   borderRadius: 'var(--btn-radius)',
                   background: isActive ? 'var(--accent-soft)' : 'transparent',

@@ -153,7 +153,37 @@ export function HomeSchedulePage({
         return <CompanionStage key={id} compact={isMinimal || isDashboard} />;
 
       case 'portal':
-        return (
+        return isDashboard ? (
+          <button
+            key={id}
+            type="button"
+            onClick={() => openInAppBrowser(primaryPortal.url)}
+            className="card-surface w-full h-full p-2.5 flex flex-col justify-between gap-2 text-left transition-transform active:scale-[0.985]"
+            style={{
+              background: 'linear-gradient(145deg, color-mix(in srgb, var(--accent) 18%, var(--bg-elevated)), var(--bg-elevated))',
+            }}
+          >
+            <div className="flex items-center justify-between gap-1.5">
+              <span
+                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+              >
+                <Rocket size={16} />
+              </span>
+              <span className="btn-soft px-2 py-0.5 text-[10px] font-bold inline-flex items-center gap-0.5 shrink-0">
+                打开 <ExternalLink size={10} />
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="font-bold text-xs leading-tight truncate">
+                {primaryPortal.label.replace(/^Google\s+/i, '')}
+              </div>
+              <div className="text-[10px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                一键直达工作台
+              </div>
+            </div>
+          </button>
+        ) : (
           <button
             key={id}
             type="button"

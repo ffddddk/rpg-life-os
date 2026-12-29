@@ -12,7 +12,7 @@ export function LootToast() {
 
   return (
     <div
-      className="fixed left-1/2 z-50 w-[92%] max-w-sm animate-toast"
+      className="fixed left-3 right-3 z-50 mx-auto max-w-sm animate-pop"
       style={{ top: 'calc(var(--safe-top) + 12px)' }}
     >
       <div

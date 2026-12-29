@@ -98,15 +98,18 @@ export function DayTimelineView({
           </div>
         ))}
 
-        {/* Current time indicator */}
+        {/* Current time indicator (line behind cards so text stays crisp) */}
         {showNowLine && (
-          <div
-            className="absolute left-11 right-2 flex items-center z-20 pointer-events-none"
-            style={{ top: `${nowTopPx + 10}px` }}
-          >
-            <span className="w-2 h-2 rounded-full bg-red-500 -ml-1 shrink-0" />
-            <div className="flex-1 h-[1.5px] bg-red-500/80" />
-          </div>
+          <>
+            <span
+              className="absolute left-[40px] w-2.5 h-2.5 rounded-full bg-red-500 z-20 pointer-events-none -translate-y-1/2"
+              style={{ top: `${nowTopPx + 10}px` }}
+            />
+            <div
+              className="absolute left-11 right-2 h-[1.5px] bg-red-500/75 z-[5] pointer-events-none -translate-y-1/2"
+              style={{ top: `${nowTopPx + 10}px` }}
+            />
+          </>
         )}
 
         {/* Scheduled cards */}

@@ -41,7 +41,8 @@ Write-Host "=== [4/5] Compiling Android APK ($Variant) ===" -ForegroundColor Cya
 Push-Location (Join-Path $ProjectRoot 'android')
 try {
   $task = if ($Variant -eq 'release') { 'assembleRelease' } else { 'assembleDebug' }
-  & .\gradlew.bat $task --no-daemon
+  $initScript = Join-Path $ProjectRoot 'scripts\aliyun-mirrors.init.gradle'
+  & .\gradlew.bat $task --init-script $initScript --no-daemon
   if ($LASTEXITCODE -ne 0) { throw "Gradle $task failed" }
 } finally {
   Pop-Location

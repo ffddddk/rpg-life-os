@@ -1,0 +1,21 @@
+def rewriteUrl = { repo ->
+    if (repo instanceof MavenArtifactRepository) {
+        def u = repo.url.toString()
+        if (u.contains('dl.google.com/dl/android/maven2') || u.contains('maven.google.com')) {
+            repo.setUrl('https://maven.aliyun.com/repository/google')
+        } else if (u.contains('repo.maven.apache.org') || u.contains('repo1.maven.org')) {
+            repo.setUrl('https://maven.aliyun.com/repository/public')
+        } else if (u.contains('plugins.gradle.org')) {
+            repo.setUrl('https://maven.aliyun.com/repository/gradle-plugin')
+        }
+    }
+}
+
+gradle.beforeProject { proj ->
+    proj.buildscript.repositories.all(rewriteUrl)
+    proj.repositories.all(rewriteUrl)
+}
+
+gradle.settingsEvaluated { settings ->
+    settings.pluginManagement.repositories.all(rewriteUrl)
+}
