@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { DECOR_CATALOG, SKILL_TREE } from '../domain/catalogs';
 import { toLocalDateKey } from '../domain/dates';
 import { abandonFocusSession, completeFocusSession, startFocusSession } from '../domain/dungeon';
+import { applyMergeDraftsToQuests } from '../domain/importer';
 import { importBackupJson, validateAndMigrateSave } from '../domain/migrations';
 import { getPetMessage } from '../domain/persona';
 import {
@@ -49,16 +50,41 @@ function loadInitialSave(): SaveData {
 }
 
 let persistTimer: number | undefined;
-function persistSave(save: SaveData) {
+let latestPendingSave: SaveData | null = null;
+
+function flushPersist() {
+  if (typeof window === 'undefined' || !latestPendingSave) return;
+  if (persistTimer) {
+    window.clearTimeout(persistTimer);
+    persistTimer = undefined;
+  }
+  const toWrite = latestPendingSave;
+  latestPendingSave = null;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(toWrite));
+  } catch {
+    // storage full or restricted
+  }
+}
+
+function persistSave(save: SaveData, immediate = false) {
   if (typeof window === 'undefined') return;
+  latestPendingSave = save;
+  if (immediate) {
+    flushPersist();
+    return;
+  }
   if (persistTimer) window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
-    } catch {
-      // storage full or restricted
-    }
+    flushPersist();
   }, 120);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPersist);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPersist();
+  });
 }
 
 export interface ToastNotice {
@@ -86,7 +112,7 @@ interface GameStore {
   toggleSubtask: (questId: string, subtaskId: string) => void;
   completeQuest: (questId: string) => LootResult | null;
   uncompleteQuest: (questId: string) => void;
-  importDrafts: (drafts: ImportDraftItem[]) => number;
+  importDrafts: (drafts: ImportDraftItem[]) => { added: number; updated: number; skipped: number };
 
   // Companion
   petCompanion: () => string;
@@ -131,9 +157,9 @@ interface GameStore {
 }
 
 export const useGameStore = create<GameStore>((set, get) => {
-  const commit = (next: SaveData) => {
+  const commit = (next: SaveData, immediate = false) => {
     set({ save: next });
-    persistSave(next);
+    persistSave(next, immediate);
   };
 
   return {
@@ -261,36 +287,21 @@ export const useGameStore = create<GameStore>((set, get) => {
     },
 
     importDrafts: (drafts) => {
-      const selected = drafts.filter((d) => d.selected && d.title.trim());
-      if (selected.length === 0) return 0;
       const cur = get().save;
-      const created = selected.map((d) =>
-        createQuest({
-          title: d.title,
-          kind: d.kind,
-          difficulty: d.difficulty,
-          stat: d.stat,
-          dueDate: d.dueDate,
-          startTime: d.startTime,
-          endTime: d.endTime,
-          location: d.location,
-          repeatDays: d.repeatDays,
-          tag: d.tag,
-          color:
-            d.stat === 'STR'
-              ? 'sakura'
-              : d.stat === 'FOC'
-                ? 'nebula'
-                : d.stat === 'DIS'
-                  ? 'sage'
-                  : 'ocean',
-        })
-      );
-      commit({ ...cur, quests: [...created, ...cur.quests] });
+      const result = applyMergeDraftsToQuests(cur.quests, drafts);
+      if (result.added === 0 && result.updated === 0) return result;
+      commit({ ...cur, quests: result.quests }, true);
       sound.playCoin(cur.preferences.soundEnabled);
       hapticSuccess(cur.preferences.hapticsEnabled);
-      get().showToast(`成功导入 ${created.length} 条任务/课程`, '带时间的项目已同步到当日/当周日程', 'loot');
-      return created.length;
+      const summary = [
+        result.added > 0 ? `新增 ${result.added} 条` : '',
+        result.updated > 0 ? `更新 ${result.updated} 条（原记录已保留）` : '',
+        result.skipped > 0 ? `跳过 ${result.skipped} 条` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      get().showToast(`课表导入完成`, summary, 'loot');
+      return result;
     },
 
     petCompanion: () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0] - 2026-12-29
+### Added & Improved
+- **课表拍照导入**：魔法抄录台新增独立的「拍照导入」（`capture="environment"`）与「相册选图」双入口；Android 11+ 补充 `<queries>` `IMAGE_CAPTURE` 可见性与 `FileProvider` `external-files-path`，确保真机可直接调起系统相机拍照。
+- **照片预处理与预览**：支持照片缩略图预览、90° 旋转、重新识别；超大手机照片自动等比缩放至 2000px 内防 WebView 内存溢出。
+- **增量安全合并（保留原记录）**：重新导入课表时自动比对原记录（完全重复 / 同名课程），支持「跳过保留原样 / 更新信息（保留原打卡、连胜、子任务与备注）/ 另存新条目」；未提及的已有任务与课表始终保留。
+- **升级覆盖保留存档**：保持 `applicationId`（`com.liferpg.console`）、调试签名证书与 `STORAGE_KEY`（`liferpg_console_save_v1`）完全不变，递增 `versionCode`（1 → 2）/ `versionName`（1.0 → 1.1），并在导入与切后台时立即刷写 `localStorage`。
+
 ## [1.0.0] - 2026-12-29
 ### Added
 - **工程骨架**：React 18 + TypeScript + Vite + Tailwind v4 + Zustand + Capacitor 7 Android。

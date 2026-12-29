@@ -290,5 +290,13 @@ export interface ImportDraftItem {
   repeatDays?: number[];
   tag?: string;
   isDuplicate: boolean;
+  /** Matched existing quest id when importing into an existing schedule */
+  matchedQuestId?: string;
+  /** exact = same title + startTime + repeatDays; similar = same title with different time/day */
+  matchType?: 'exact' | 'similar';
+  /** Conflict handling policy: keep existing unchanged, merge metadata keeping records, or add new */
+  conflictAction?: 'skip' | 'update' | 'add';
+  /** Short readable summary of the matched original record */
+  existingSummary?: string;
   source: 'ocr' | 'ics' | 'csv' | 'text' | 'json';
 }

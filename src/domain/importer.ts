@@ -1,5 +1,5 @@
-import { addDays, pad2, toLocalDateKey } from './dates';
-import { makeId } from './quests';
+import { addDays, pad2, toLocalDateKey, WEEKDAY_SHORT_ZH } from './dates';
+import { createQuest, makeId } from './quests';
 import type { Difficulty, ImportDraftItem, Quest, StatKey } from './types';
 
 const ZH_DAY_MAP: Record<string, number> = {
@@ -47,19 +47,192 @@ function normalizeTitle(t: string): string {
   return t.replace(/\s+/g, '').toLowerCase();
 }
 
+function sortedDaysKey(days?: number[]): string {
+  return [...(days || [])].sort((a, b) => a - b).join(',');
+}
+
+function formatExistingSummary(q: Quest): string {
+  const parts: string[] = [];
+  if (q.repeatDays && q.repeatDays.length > 0) {
+    parts.push(`周${[...q.repeatDays].sort((a, b) => a - b).map((w) => WEEKDAY_SHORT_ZH[w]).join('/')}`);
+  } else if (q.dueDate) {
+    parts.push(q.dueDate);
+  }
+  if (q.startTime) {
+    parts.push(q.endTime ? `${q.startTime}–${q.endTime}` : q.startTime);
+  }
+  if (q.location) {
+    parts.push(`@${q.location}`);
+  }
+  if (q.streak > 0) {
+    parts.push(`连胜${q.streak}`);
+  }
+  if (q.subtasks.length > 0) {
+    parts.push(`${q.subtasks.length}条子任务`);
+  }
+  if (q.completed || q.lastCompletedDate) {
+    parts.push('有打卡记录');
+  }
+  return parts.join(' · ') || '已存在记录';
+}
+
 export function markDuplicates(drafts: ImportDraftItem[], existing: Quest[]): ImportDraftItem[] {
-  const existingKeys = new Set(
-    existing.map((q) => `${normalizeTitle(q.title)}|${q.startTime || ''}|${(q.repeatDays || []).join(',')}`)
-  );
+  const exactMap = new Map<string, Quest>();
+  const byTitleMap = new Map<string, Quest[]>();
+
+  for (const q of existing) {
+    const nt = normalizeTitle(q.title);
+    const ek = `${nt}|${q.startTime || ''}|${sortedDaysKey(q.repeatDays)}`;
+    if (!exactMap.has(ek)) exactMap.set(ek, q);
+    const list = byTitleMap.get(nt) || [];
+    list.push(q);
+    byTitleMap.set(nt, list);
+  }
+
   return drafts.map((d) => {
-    const k = `${normalizeTitle(d.title)}|${d.startTime || ''}|${(d.repeatDays || []).join(',')}`;
-    const isDuplicate = existingKeys.has(k);
-    return { ...d, isDuplicate, selected: isDuplicate ? false : d.selected };
+    const nt = normalizeTitle(d.title);
+    const ek = `${nt}|${d.startTime || ''}|${sortedDaysKey(d.repeatDays)}`;
+    const exactMatch = exactMap.get(ek);
+    if (exactMatch) {
+      return {
+        ...d,
+        isDuplicate: true,
+        matchedQuestId: exactMatch.id,
+        matchType: 'exact',
+        conflictAction: 'skip',
+        selected: false,
+        existingSummary: formatExistingSummary(exactMatch),
+      };
+    }
+
+    const candidates = byTitleMap.get(nt);
+    if (candidates && candidates.length > 0) {
+      // Prefer a candidate with matching startTime or overlapping weekdays
+      const dDays = new Set(d.repeatDays || []);
+      const best =
+        candidates.find((c) => d.startTime && c.startTime === d.startTime) ||
+        candidates.find((c) => (c.repeatDays || []).some((wd) => dDays.has(wd))) ||
+        candidates[0];
+      return {
+        ...d,
+        isDuplicate: true,
+        matchedQuestId: best.id,
+        matchType: 'similar',
+        conflictAction: 'skip',
+        selected: false,
+        existingSummary: formatExistingSummary(best),
+      };
+    }
+
+    return {
+      ...d,
+      isDuplicate: false,
+      matchedQuestId: undefined,
+      matchType: undefined,
+      conflictAction: 'add',
+      existingSummary: undefined,
+    };
   });
 }
 
+export interface MergeImportResult {
+  quests: Quest[];
+  added: number;
+  updated: number;
+  skipped: number;
+}
+
+/**
+ * Non-destructively merges selected import drafts into existing quests.
+ * - Unrelated existing quests are always preserved untouched.
+ * - Updating a matched quest only updates schedule metadata while preserving
+ *   id, completion status, lastCompletedDate, completedAt, streak, subtasks,
+ *   description, color, and createdAt.
+ */
+export function applyMergeDraftsToQuests(existing: Quest[], drafts: ImportDraftItem[]): MergeImportResult {
+  const activeDrafts = drafts.filter((d) => d.selected && d.title.trim());
+  const nextQuests = existing.map((q) => ({ ...q }));
+  const indexById = new Map<string, number>();
+  nextQuests.forEach((q, i) => indexById.set(q.id, i));
+
+  const created: Quest[] = [];
+  let updated = 0;
+  let skipped = drafts.length - activeDrafts.length;
+
+  for (const d of activeDrafts) {
+    const action = d.conflictAction ?? (d.matchedQuestId ? 'skip' : 'add');
+    if (action === 'skip') {
+      skipped += 1;
+      continue;
+    }
+
+    if (action === 'update' && d.matchedQuestId) {
+      const idx = indexById.get(d.matchedQuestId);
+      if (idx !== undefined) {
+        const prev = nextQuests[idx];
+        nextQuests[idx] = {
+          ...prev,
+          // Update schedule metadata only
+          title: d.title.trim(),
+          kind: d.kind,
+          difficulty: d.difficulty,
+          stat: d.stat,
+          dueDate: d.kind === 'side' ? (d.dueDate ?? prev.dueDate) : prev.dueDate,
+          startTime: d.startTime ?? prev.startTime,
+          endTime: d.endTime ?? prev.endTime,
+          location: d.location ?? prev.location,
+          repeatDays: d.repeatDays && d.repeatDays.length > 0 ? [...d.repeatDays].sort((a, b) => a - b) : prev.repeatDays,
+          tag: d.tag ?? prev.tag,
+          // Explicitly preserve original history & progress fields
+          id: prev.id,
+          description: prev.description,
+          subtasks: prev.subtasks,
+          completed: prev.completed,
+          lastCompletedDate: prev.lastCompletedDate,
+          completedAt: prev.completedAt,
+          streak: prev.streak,
+          color: prev.color,
+          createdAt: prev.createdAt,
+        };
+        updated += 1;
+        continue;
+      }
+    }
+
+    created.push(
+      createQuest({
+        title: d.title.trim(),
+        kind: d.kind,
+        difficulty: d.difficulty,
+        stat: d.stat,
+        dueDate: d.dueDate,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        location: d.location,
+        repeatDays: d.repeatDays,
+        tag: d.tag,
+        color:
+          d.stat === 'STR'
+            ? 'sakura'
+            : d.stat === 'FOC'
+              ? 'nebula'
+              : d.stat === 'DIS'
+                ? 'sage'
+                : 'ocean',
+      })
+    );
+  }
+
+  return {
+    quests: [...created, ...nextQuests],
+    added: created.length,
+    updated,
+    skipped,
+  };
+}
+
 function parseTimeRange(line: string): { startTime?: string; endTime?: string; rest: string } {
-  const rangeMatch = line.match(/(\d{1,2})[:：](\d{2})\s*[-~～至到]\s*(\d{1,2})[:：](\d{2})/);
+  const rangeMatch = line.match(/(\d{1,2})[:：;](\d{2})\s*[-~～–—－至到]\s*(\d{1,2})[:：;](\d{2})/);
   if (rangeMatch) {
     const startTime = `${pad2(Number(rangeMatch[1]))}:${rangeMatch[2]}`;
     const endTime = `${pad2(Number(rangeMatch[3]))}:${rangeMatch[4]}`;
