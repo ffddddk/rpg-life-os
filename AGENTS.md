@@ -1,0 +1,52 @@
+# 项目固定开发规范（AGENTS.md）
+
+本文件为 `rpg-life-os`（LifeRPG 人生控制台）项目的强制性固定规则，适用于本项目内的所有修改与任务。
+
+## 一、任何修改都必须更新版本并写好更新内容
+
+对本项目的**任何修改**（包括功能新增、Bug 修复、UI/样式调整、构建脚本或规范文档改动），在完成时都必须同步更新版本号并写清更新内容：
+
+1. **版本号递增规范（语义化版本 `MAJOR.MINOR.PATCH`）**
+   - 文档/规范调整、Bug 修复、小幅优化：`PATCH` + 1（例如 `1.2.0` → `1.2.1`）
+   - 新增功能或较大交互改进：`MINOR` + 1，`PATCH` 归零（例如 `1.2.1` → `1.3.0`）
+   - 破坏性更新或架构级重构：`MAJOR` + 1，`MINOR` / `PATCH` 归零（例如 `1.3.0` → `2.0.0`）
+
+2. **必须同步更新以下 4 处文件**
+   - `package.json`：更新 `"version": "x.y.z"`（`scripts/build-apk.ps1` 会自动读取此字段作为 APK 归档版本号）
+   - `android/app/build.gradle`：`versionCode` 每次严格 +1（整数），`versionName "x.y.z"` 与 `package.json` 保持一致
+     - 注意：保持 `applicationId "com.liferpg.console"`、`STORAGE_KEY`（`liferpg_console_save_v1`）与调试签名证书不变，确保真机覆盖安装不丢存档
+   - `src/components/SettingsModal.tsx`：同步更新诊断日志复制信息中的 `version: 'x.y.z'`
+   - `docs/CHANGELOG.md`：在文件顶部新增 `## [x.y.z] - YYYY-MM-DD`，按 `Added` / `Changed` / `Fixed` / `Improved` 等分类写清本次更新的用户可见变化、修复点与关键技术改动
+
+3. **提交信息规范**
+   - Git 提交信息必须写明更新内容并附带版本号，例如：
+     - `feat: ... (v1.3.0)`
+     - `fix: ... (v1.2.2)`
+     - `docs: ... (v1.2.1)`
+
+4. **提交范围检查**
+   - 提交前先运行 `git status` 检查变更，确保只暂存与本次更新相关的文件，不要把无关或尚未完成的改动混入本次版本提交。
+
+## 二、每次更新版本完成立刻推送至 Gitee 和 GitHub
+
+本项目已配置双远端仓库：
+
+- **Gitee**：`gitee` → `https://gitee.com/ffddddk/rpg-life-os.git`
+- **GitHub**：`origin` → `https://github.com/ffddddk/rpg-life-os.git`
+
+每次完成版本更新并提交后，必须**立刻同时推送到 Gitee 和 GitHub**（当前默认分支为 `master`）：
+
+```powershell
+git push gitee master
+git push origin master
+```
+
+- 如果本次版本同时创建了 Git tag，也必须一并推送到两个远端（`git push gitee <tag>` 与 `git push origin <tag>`）。
+- **禁止**在未获得用户明确同意的情况下使用 `--force` / `-f` 强制推送。
+- 如果任意一个远端推送失败（网络、认证或冲突），**不得静默跳过**，必须如实向用户汇报失败原因及具体错误信息，保留本地提交并等待处理。
+- 推送完成后，核对两个远端均已成功更新（如汇报最新 commit 与远端状态）。
+
+## 三、改动验证参考
+
+- 涉及 TypeScript / React / 逻辑改动时，在提交与推送前执行 `npm.cmd run check`（`typecheck` + `test:run` + `build`）。
+- 涉及 Android 原生代码改动时，按需执行 `npm.cmd run apk:debug` 或检查 Gradle 构建。

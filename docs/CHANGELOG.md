@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1] - 2026-12-30
+### Added & Changed
+- **项目固定开发规范（`AGENTS.md`）**：新增仓库根目录规范文件，明确两条强制要求：
+  1. 任何修改都必须按语义化版本同步更新 `package.json`、`android/app/build.gradle`（`versionCode` / `versionName`）、`src/components/SettingsModal.tsx`（诊断日志版本号）与 `docs/CHANGELOG.md`（写清更新内容），并在提交信息中携带版本号；
+  2. 每次更新版本并提交后，立刻同时推送至 Gitee（`gitee`）和 GitHub（`origin`），禁止静默跳过失败远端或未经授权强制推送。
+- **版本号同步**：`package.json` 与 `SettingsModal.tsx` 更新为 `1.2.1`，`android/app/build.gradle` 递增为 `versionCode 4` / `versionName "1.2.1"`。
+
 ## [1.2.0] - 2026-12-29
 ### Added & Improved
 - **学期第一周与周次计算**：在「设置 → 课表学期」支持选择开学第 1 周起始日（自动对齐周一）与总周数，首页、日时间轴、周课表自动显示当前「第 X 周」，并支持在周视图中翻看上一周/下一周/返回本周，按课程 `activeWeeks` 精确筛选当周实际有课的日程。
