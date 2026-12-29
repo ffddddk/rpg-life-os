@@ -402,3 +402,152 @@ export function extractInlineTeacher(line: string): { rest: string; teacher?: st
   const teacher = cleanTeacherNames(matches.join(','));
   return { rest, teacher: teacher || undefined };
 }
+
+// Explicit location label prefixes
+const LOCATION_LABEL_PREFIX_RE = /^(?:教室|地点|上课地点|教学地点|场地|地址)\s*[:：]|^@/;
+
+// Common campus prefixes (optional) before building names
+const CAMPUS_PREFIX = '(?:新校区|老校区|南校区|北校区|东校区|西校区|主校区|中心校区|本部|新校|南校|北校|东校|西校|东区|西区|南区|北区|新区|老区)?';
+
+// Room building words (teaching/lab/dorm/campus halls)
+const BUILDING_WORD =
+  '(?:教学楼|实验楼|综合楼|逸夫楼|信息楼|机电楼|理学院|理科楼|文科楼|工科楼|科教楼|工学馆|理学馆|博学楼|明德楼|笃行楼|知行楼|致远楼|求实楼|厚德楼|弘毅楼|格物楼|崇德楼|主楼|副楼|裙楼|配楼|公教楼|公共教学楼|教研楼|实验中心|实训楼|实训中心|计算中心|信息中心|多媒体楼|图书馆|体育中心|体育馆|游泳馆|乒乓球馆|羽毛球馆|网球馆|篮球馆|艺术楼|音乐厅|报告厅|学术报告厅|阶梯教室|多媒体教室|微机室|语音室|实验室|机房|画室|琴房|演播厅|礼堂|会议室)';
+
+const OUTDOOR_VENUE_RE =
+  new RegExp(`^${CAMPUS_PREFIX}(?:东|西|南|北|新|老|大|小|风雨|室内|室外)?(?:操场|田径场|足球场|篮球场|网球场|羽毛球场|排球场|乒乓球场|体育场|游泳池|体育馆|活动中心)(?:[（(][^）)]{1,8}[）)])?$`);
+
+// Trailing non-course qualifiers sometimes attached to rooms e.g. "(多媒体)", "[小教室]"
+const ROOM_NOTE_SUFFIX = '(?:[（(\\[【][^）)\\]】]{1,8}[）)\\]】])?';
+
+// Strict single location token matcher (accepts gentle OCR fixes like 坐 for 座, l/I/| for 1)
+function isSingleLocationToken(raw: string): boolean {
+  const compact = raw
+    .replace(/\s+/g, '')
+    .replace(/([A-Za-z])坐(\d)/g, '$1座$2')
+    .replace(/([座楼室教栋号#\-\d])[lI|](?=[\d\-lI|]*$)/g, '$11')
+    .replace(/([座楼室教栋号#\-\d])[lI|](?=\d)/g, '$11');
+
+  if (!compact || compact.length > 26) return false;
+
+  // Reject clear course-title phrases that merely mention building words (e.g. 实验室安全教育, 建筑楼宇自动化)
+  if (/教育|管理|自动化|原理|设计|导论|基础|理论|技术|系统|概论|编程|算法|分析|应用|工程|文化|历史|安全|法规|课程|实验课/.test(compact)) {
+    return false;
+  }
+
+  // e.g. "C座311", "新校区A座401", "B座107(多媒体)", "A1座203"
+  if (new RegExp(`^${CAMPUS_PREFIX}[A-Za-z]\\d?座[-—–]?\\d{2,4}[A-Za-z]?${ROOM_NOTE_SUFFIX}$`).test(compact)) {
+    return true;
+  }
+
+  // e.g. "教一105", "教三201", "一教105", "3教A201", "教1-302", "公教101", "新校区教二305"
+  if (
+    new RegExp(
+      `^${CAMPUS_PREFIX}(?:(?:[一二三四五六七八九十\\d]+|公|主|新|老)教[-—–]?[A-Za-z]?\\d{2,4}[A-Za-z]?|教(?:[一二三四五六七八九十]|[A-Za-z]|\\d)[-—–]?[A-Za-z]?\\d{2,4}[A-Za-z]?)${ROOM_NOTE_SUFFIX}$`
+    ).test(compact)
+  ) {
+    return true;
+  }
+
+  // e.g. "1号楼302", "2号教学楼401", "3栋204", "4楼301", "2#301"
+  if (
+    new RegExp(
+      `^${CAMPUS_PREFIX}\\d{1,2}(?:号(?:教学|实验|综合)?楼|栋|号|楼|#)[-—–]?[A-Za-z]?\\d{2,4}[A-Za-z]?${ROOM_NOTE_SUFFIX}$`
+    ).test(compact)
+  ) {
+    return true;
+  }
+
+  // e.g. "教学楼302", "实验楼B201", "逸夫楼302", "阶梯教室2", "机房204", "综合楼201-202"
+  if (
+    new RegExp(
+      `^${CAMPUS_PREFIX}${BUILDING_WORD}[-—–]?[A-Za-z]?\\d{0,4}(?:[-—–/]\\d{1,4})?[A-Za-z]?(?:室|号)?${ROOM_NOTE_SUFFIX}$`
+    ).test(compact)
+  ) {
+    return true;
+  }
+
+  // e.g. "301教室", "502室", "205实验室", "108机房", "B302教室"
+  if (new RegExp(`^[A-Za-z]?\\d{2,4}[A-Za-z]?(?:教室|室|机房|实验室|语音室|微机室|报告厅|阶梯教室|画室|琴房)${ROOM_NOTE_SUFFIX}$`).test(compact)) {
+    return true;
+  }
+
+  // e.g. "A302", "B-203", "A1-302", "3B204", "东301", "北A301", "1-204", "10-305"
+  if (
+    new RegExp(
+      `^(?:[东东南西北中]{1,2}[A-Za-z]?[-—–]?\\d{3,4}[A-Za-z]?|[A-Za-z]\\d?[-—–]?\\d{3,4}[A-Za-z]?|\\d{1,2}[A-Za-z][-—–]?\\d{3,4}|\\d{1,2}[-—–]\\d{3,4}[A-Za-z]?)${ROOM_NOTE_SUFFIX}$`
+    ).test(compact)
+  ) {
+    return true;
+  }
+
+  // Outdoor / sports venues e.g. "田径场", "东操场", "篮球场", "体育馆"
+  if (OUTDOOR_VENUE_RE.test(compact)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether a single line (from OCR or HTML timetable cell) represents a classroom/location
+ * rather than a course name. Handles campus prefixes, OCR typos, room codes, sports venues,
+ * explicit "教室："/"@" prefixes, and comma/slash-separated multiple rooms.
+ */
+export function isLocationLine(raw: string): boolean {
+  const line = raw.trim();
+  if (!line) return false;
+  if (LOCATION_LABEL_PREFIX_RE.test(line)) return true;
+
+  // Don't mistake a week line like "3-12(周)" or "1-16周" for a location
+  if (/^\s*第?[\d,，、\-－–—～~至到lI|Oo]+\s*[（(]?(?:单|双)?\s*(?:周|节)[)）]?\s*$/.test(line)) {
+    return false;
+  }
+
+  if (isSingleLocationToken(line)) return true;
+
+  // Handle multiple rooms on one line e.g. "A座401,B座202" or "C座311/312"
+  const parts = line.split(/[,，、;；/]+/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length > 1) {
+    // Allow shorthand room number after first full room e.g. "C座311/312"
+    if (isSingleLocationToken(parts[0]) && parts.slice(1).every((p) => isSingleLocationToken(p) || /^\d{2,4}[A-Za-z]?$/.test(p))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/** Cleans a classroom/location line by removing label prefixes, stray OCR spaces, and trailing punctuation. */
+export function cleanLocationLine(raw: string): string {
+  return raw
+    .trim()
+    .replace(LOCATION_LABEL_PREFIX_RE, '')
+    .replace(/([A-Za-z])坐(\d)/g, '$1座$2')
+    .replace(/\s+/g, '')
+    .replace(/[。.，,；;]+$/g, '')
+    .trim();
+}
+
+/**
+ * If OCR merged course title and classroom onto a single line (e.g. "复变函数 C座311" or "高等数学 @教一105"),
+ * splits out the trailing location token so the course title stays clean.
+ */
+export function extractInlineLocation(line: string): { rest: string; location?: string } {
+  const trimmed = line.trim();
+  const atMatch = trimmed.match(/\s*@([^\s,;，；]+)$/);
+  if (atMatch) {
+    const rest = trimmed.slice(0, atMatch.index).trim();
+    if (rest.length >= 2) {
+      return { rest, location: cleanLocationLine(atMatch[1]) || undefined };
+    }
+  }
+  const spaceParts = trimmed.split(/\s+/);
+  if (spaceParts.length >= 2) {
+    const last = spaceParts[spaceParts.length - 1];
+    const rest = spaceParts.slice(0, -1).join(' ').trim();
+    if (rest.length >= 2 && isSingleLocationToken(last)) {
+      return { rest, location: cleanLocationLine(last) || undefined };
+    }
+  }
+  return { rest: line };
+}

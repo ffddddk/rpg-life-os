@@ -175,4 +175,13 @@ describe('smart importer', () => {
     );
     expect(drafts.map((d) => d.title)).toEqual(['复变函数', '大学物理']);
   });
+
+  it('skips standalone classroom lines in free-text OCR fallback', () => {
+    const drafts = parseFreeTextToDrafts(
+      '周一 08:00-09:40 复变函数\nC座311\n新校区A座401\n教室：教一105\n田径场\n周二 10:00-11:40 大学物理 @B座208',
+      '2026-12-30',
+      'ocr'
+    );
+    expect(drafts.map((d) => d.title)).toEqual(['复变函数', '大学物理']);
+  });
 });

@@ -292,4 +292,30 @@ describe('grid-based university timetable parser', () => {
     expect(lab.title).toBe('大学物理实验');
     expect(lab.teacher).toBe('周敏');
   });
+
+  it('never mistakes standalone, campus-prefixed, OCR-typo, or inline classrooms for course titles', () => {
+    // Standalone classroom-only blocks must return null
+    expect(parseCourseCellBlock('C座311', 1, { start: 1, end: 2 }, slots)).toBeNull();
+    expect(parseCourseCellBlock('新校区A座401', 2, { start: 1, end: 2 }, slots)).toBeNull();
+    expect(parseCourseCellBlock('C坐3ll', 1, { start: 1, end: 2 }, slots)).toBeNull();
+    expect(parseCourseCellBlock('教一105', 3, { start: 3, end: 4 }, slots)).toBeNull();
+    expect(parseCourseCellBlock('B座107(多媒体)\n3-12(周)', 4, { start: 5, end: 6 }, slots)).toBeNull();
+    expect(parseCourseCellBlock('教室：综合楼302', 5, { start: 7, end: 8 }, slots)).toBeNull();
+    expect(parseCourseCellBlock('田径场', 1, { start: 3, end: 4 }, slots)).toBeNull();
+
+    // Campus-prefixed & OCR-typo classrooms extracted cleanly into location
+    const campus = parseCourseCellBlock('复变函数与积分变换\n贺福利[副教授]\n3-12(周)\n新校区C坐311', 1, { start: 1, end: 2 }, slots)!;
+    expect(campus.title).toBe('复变函数与积分变换');
+    expect(campus.location).toBe('新校区C座311');
+
+    // Multiple classroom lines / inline location merged with title
+    const inline = parseCourseCellBlock('信号与系统 教一105\n陈志刚\n1-16(周)', 3, { start: 3, end: 4 }, slots)!;
+    expect(inline.title).toBe('信号与系统');
+    expect(inline.location).toBe('教一105');
+
+    // Real courses mentioning building words must NOT be dropped
+    const autoBldg = parseCourseCellBlock('建筑楼宇自动化\n王教授\n1-12(周)\nA座201', 2, { start: 5, end: 6 }, slots)!;
+    expect(autoBldg.title).toBe('建筑楼宇自动化');
+    expect(autoBldg.location).toBe('A座201');
+  });
 });

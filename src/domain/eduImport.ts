@@ -1,6 +1,9 @@
 import {
+  cleanLocationLine,
   cleanTeacherNames,
+  extractInlineLocation,
   extractInlineTeacher,
+  isLocationLine,
   isTeacherLine,
   parseWeekRanges,
   resolvePeriodTime,
@@ -299,8 +302,9 @@ function splitCellIntoCourseBlocks(lines: string[]): string[][] {
         // Peek: if previous line looks like a course title (not teacher/room/week), split before it
         const prev = chunk[chunk.length - 1];
         const prevLooksMeta =
-          /^(?:教师|老师|教室|地点|周次|节次|@)|(?:楼|室|馆|\d{3,4})$/.test(prev) ||
-          isTeacherLine(prev);
+          /^(?:教师|老师|教室|地点|周次|节次|场地|@)/.test(prev) ||
+          isTeacherLine(prev) ||
+          isLocationLine(prev);
         if (!prevLooksMeta) {
           const titleLine = chunk.pop()!;
           refined.push(chunk);
@@ -335,8 +339,7 @@ function isPureNoiseLine(line: string): boolean {
 }
 
 function looksLikeLocation(line: string): boolean {
-  return /^(?:教室|地点|上课地点)[:：]/.test(line) ||
-    /(?:教学楼|实验楼|综合楼|逸夫楼|教[一二三四五六七八九十\d]|体育馆|操场|机房|实验室|\b[A-Za-z]-?\d{3,4}\b|\d{1,2}-\d{3,4})/.test(line);
+  return isLocationLine(line);
 }
 
 function looksLikeTeacher(line: string): boolean {
@@ -381,16 +384,21 @@ function extractCourseFromBlock(
       continue;
     }
 
-    if (/^(?:教室|地点|上课地点)[:：]/.test(line)) {
-      location = line.replace(/^(?:教室|地点|上课地点)[:：]\s*/, '').trim() || location;
+    if (looksLikeLocation(line)) {
+      location = cleanLocationLine(line) || location;
       continue;
     }
 
-    // Handle course title + bracketed teacher on the same line
+    // Handle course title + bracketed teacher / trailing location on the same line
     const inline = extractInlineTeacher(line);
     if (inline.teacher) {
       teacherParts.push(inline.teacher);
       line = inline.rest;
+    }
+    const inlineLoc = extractInlineLocation(line);
+    if (inlineLoc.location) {
+      location = inlineLoc.location || location;
+      line = inlineLoc.rest;
     }
 
     if (!name) {
@@ -400,29 +408,21 @@ function extractCourseFromBlock(
           .replace(/[[(（]\s*\d{1,2}-\d{1,2}\s*节\s*[\])）]/g, '')
           .replace(/第?[\d,，、\-－–—～~]+\s*[（(]?(?:单|双)?周[)）]?/g, '')
       );
-      if (cleaned.length >= 2 && !looksLikeTeacher(cleaned)) {
+      if (cleaned.length >= 2 && !looksLikeTeacher(cleaned) && !looksLikeLocation(cleaned)) {
         name = cleaned;
         continue;
       }
     }
 
-    if (!location && looksLikeLocation(line)) {
-      location = line
-        .replace(/^@/, '')
-        .replace(/^(?:教室|地点|上课地点)[:：]\s*/, '')
-        .trim();
-      continue;
-    }
-
     // Short 2-4 Chinese char line that isn't a week/room is often teacher name (zfsoft / qz style)
-    if (teacherParts.length === 0 && /^[\u4e00-\u9fa5·]{2,4}(?:[,，][\u4e00-\u9fa5·]{2,4})*$/.test(line) && !/周|节|楼|室/.test(line)) {
+    if (teacherParts.length === 0 && /^[\u4e00-\u9fa5·]{2,4}(?:[,，][\u4e00-\u9fa5·]{2,4})*$/.test(line) && !/周|节|楼|室|座|场|馆/.test(line)) {
       teacherParts.push(line);
     }
   }
 
   if (!name || name.length < 2) return null;
   if (/^(?:星期|周)[一二三四五六日天]$/.test(name)) return null;
-  if (looksLikeTeacher(name)) return null;
+  if (looksLikeTeacher(name) || looksLikeLocation(name)) return null;
 
   const teacher = [...new Set(teacherParts.flatMap((p) => p.split(',').filter(Boolean)))].join(',') || undefined;
 

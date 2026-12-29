@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.4] - 2026-12-30
+### Fixed
+- **修复课表识别将教室/地点单独识别成课程的问题**：
+  - 在 `src/domain/academic.ts` 新增统一的教室识别、清洗与行内拆分工具（`isLocationLine`、`cleanLocationLine`、`extractInlineLocation`），覆盖校区前缀（如 `新校区A座401`）、常见 OCR 误识（如 `C坐311` / `C座3ll`）、`教一105`/`1号楼302`/`A1-302`/`B-203`、户外场馆（`田径场`/`体育馆`）、括号注释（`B座107(多媒体)`）、多教室分隔（`C座311/312`）与 `教室：` / `@` 前缀，同时避免误伤《建筑楼宇自动化》《实验室安全教育》等真实课程名。
+  - 修复 `src/domain/timetableGrid.ts` 原先地点正则过窄且仅匹配首个地点行，导致单独教室块、带校区前缀或括号注释的教室以及行内拼接教室漏入课程标题的问题。
+  - 修复 `src/domain/eduImport.ts` 在教室排在课程名前或跨课切分时将教室误作课程名的问题。
+  - 修复 `src/domain/importer.ts`（自由文本 OCR 兜底）会生成教室名称任务条目的问题。
+- **测试与版本号同步**：补充单独教室块、校区前缀、OCR 误识、括号注释、行内拼接及教务表格跨课教室回归用例；`package.json` 与 `SettingsModal.tsx` 更新为 `1.3.4`，`android/app/build.gradle` 递增为 `versionCode 9` / `versionName "1.3.4"`（保持 `applicationId`、`STORAGE_KEY` 与签名证书不变，覆盖安装不丢存档）。
+
 ## [1.3.3] - 2026-12-30
 ### Fixed
 - **修复课表识别将教师误认成课程的问题**：

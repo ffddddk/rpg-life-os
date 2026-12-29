@@ -245,4 +245,39 @@ describe('edu import domain engine', () => {
     expect(res.courses[1].teacher).toBe('李明');
     expect(res.courses[2].teacher).toBe('赵敏');
   });
+
+  it('does not treat standalone classrooms or classrooms before course titles as courses', () => {
+    const html = `
+      <table>
+        <tr><th>节次</th><th>星期一</th><th>星期二</th><th>星期三</th></tr>
+        <tr>
+          <td>1-2节</td>
+          <td>
+            新校区C座311<br/>
+            复变函数<br/>
+            3-12周<br/>
+            贺福利[副教授]
+          </td>
+          <td>
+            教一105<br/>
+            3-12周
+          </td>
+          <td>
+            概率论<br/>
+            1-8周<br/>
+            A座401(多媒体)<br/>
+            线性代数<br/>
+            9-16周<br/>
+            B-203
+          </td>
+        </tr>
+      </table>
+    `;
+    const res = parseGenericEduHtml(html);
+    expect(res.ok).toBe(true);
+    expect(res.courses.map((c) => c.name)).toEqual(['复变函数', '概率论', '线性代数']);
+    expect(res.courses[0].location).toBe('新校区C座311');
+    expect(res.courses[1].location).toBe('A座401(多媒体)');
+    expect(res.courses[2].location).toBe('B-203');
+  });
 });

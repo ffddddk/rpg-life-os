@@ -1,7 +1,10 @@
 import {
+  cleanLocationLine,
   cleanTeacherNames,
+  extractInlineLocation,
   extractInlineTeacher,
   isBareTeacherNameLine,
+  isLocationLine,
   isTeacherLine,
   parseWeekRanges,
   resolvePeriodTime,
@@ -21,8 +24,6 @@ const ZH_DAY_MAP: Record<string, number> = {
   六: 6,
 };
 
-const LOCATION_RE =
-  /^([A-Za-z]\s*座\s*\d{2,4}[A-Za-z]?|[一二三四五六七八九十\d]+\s*教\s*[A-Za-z]?\d{2,4}|[A-Za-z]\s*\d{3,4}|(?:教学楼|实验楼|综合楼|逸夫楼|信息楼|机电楼|理学院|体育馆|操场|田径场|游泳馆|新校|南校|本部)[^\n]{0,10})$/;
 const EXPLICIT_WEEK_RE = /第?[\d,\s\-–—－～~至到lI|Oo]{1,24}[(（]?\s*(?:单|双)?\s*(?:周|用|同)\s*[)）]?/;
 const DASH_LINE_RE = /^[\s\-—–－_=~·.•·*]{4,}$/;
 
@@ -352,11 +353,7 @@ function cleanCjkSpaces(text: string): string {
 }
 
 function cleanLocationText(raw: string): string {
-  return raw
-    .replace(/\s+/g, '')
-    .replace(/^@/, '')
-    .replace(/[。.，,；;]+$/g, '')
-    .trim();
+  return cleanLocationLine(raw);
 }
 
 /**
@@ -384,8 +381,8 @@ export function parseCourseCellBlock(
   let activeWeeks: number[] | undefined;
   const teacherLineIndices = new Set<number>();
   const teacherParts: string[] = [];
-  let locationLineIdx = -1;
-  let location: string | undefined;
+  const locationLineIndices = new Set<number>();
+  const locationParts: string[] = [];
 
   // 1. Identify explicit week line (most reliable anchor)
   for (let i = 0; i < lines.length; i += 1) {
@@ -410,66 +407,76 @@ export function parseCourseCellBlock(
     }
   }
 
-  // 3. Identify location line (prefer lines after weekLineIdx, else regex anywhere unused)
+  // 3. Identify ALL location lines (handles campus prefixes, OCR typos, wrapped/duplicate rooms)
   for (let i = 0; i < lines.length; i += 1) {
     if (i === weekLineIdx || teacherLineIndices.has(i)) continue;
-    const compact = lines[i].replace(/\s+/g, '');
-    if (LOCATION_RE.test(compact)) {
-      locationLineIdx = i;
-      location = cleanLocationText(compact);
-      break;
+    if (isLocationLine(lines[i])) {
+      locationLineIndices.add(i);
+      const cleaned = cleanLocationText(lines[i]);
+      if (cleaned) locationParts.push(cleaned);
     }
   }
-  if (!location && weekLineIdx >= 0 && weekLineIdx + 1 < lines.length) {
+  if (locationParts.length === 0 && weekLineIdx >= 0 && weekLineIdx + 1 < lines.length) {
     const nextIdx = weekLineIdx + 1;
-    if (!teacherLineIndices.has(nextIdx) && lines[nextIdx].length <= 16 && /\d|座|楼|室|馆|场/.test(lines[nextIdx])) {
-      locationLineIdx = nextIdx;
-      location = cleanLocationText(lines[nextIdx]);
+    if (!teacherLineIndices.has(nextIdx) && lines[nextIdx].length <= 18 && /\d|座|楼|室|馆|场|房|厅/.test(lines[nextIdx])) {
+      locationLineIndices.add(nextIdx);
+      const cleaned = cleanLocationText(lines[nextIdx]);
+      if (cleaned) locationParts.push(cleaned);
     }
   }
 
   // 4. Title = remaining lines (usually before teacher/week line)
   const titleLines: string[] = [];
   for (let i = 0; i < lines.length; i += 1) {
-    if (i === weekLineIdx || teacherLineIndices.has(i) || i === locationLineIdx) continue;
+    if (i === weekLineIdx || teacherLineIndices.has(i) || locationLineIndices.has(i)) continue;
+
+    let candidateLine = lines[i];
 
     // Split inline teacher merged onto the same line as the course title
-    const inline = extractInlineTeacher(lines[i]);
-    if (inline.teacher) {
+    const inlineTeacher = extractInlineTeacher(candidateLine);
+    if (inlineTeacher.teacher) {
       teacherLineIndices.add(i);
-      teacherParts.push(inline.teacher);
-      if (inline.rest.length >= 2 && !isTeacherLine(inline.rest)) {
-        titleLines.push(inline.rest);
-      }
-      continue;
+      teacherParts.push(inlineTeacher.teacher);
+      candidateLine = inlineTeacher.rest;
+      if (candidateLine.length < 2 || isTeacherLine(candidateLine)) continue;
+    }
+
+    // Split inline location merged onto the same line as the course title
+    const inlineLoc = extractInlineLocation(candidateLine);
+    if (inlineLoc.location) {
+      locationLineIndices.add(i);
+      locationParts.push(inlineLoc.location);
+      candidateLine = inlineLoc.rest;
+      if (candidateLine.length < 2 || isLocationLine(candidateLine)) continue;
     }
 
     // Handle unlabeled bare Chinese teacher names (e.g. "贺福利") between title and week line,
     // or continuation line right after an already-detected teacher line ending with a comma
     const prevWasTeacher = teacherLineIndices.has(i - 1);
     const prevEndedWithComma = i > 0 && /[,，、]\s*$/.test(lines[i - 1]);
-    if (titleLines.length > 0 && (prevWasTeacher && (prevEndedWithComma || isBareTeacherNameLine(lines[i])))) {
+    if (titleLines.length > 0 && prevWasTeacher && (prevEndedWithComma || isBareTeacherNameLine(candidateLine))) {
       teacherLineIndices.add(i);
-      const cleaned = cleanTeacherNames(lines[i]);
+      const cleaned = cleanTeacherNames(candidateLine);
       if (cleaned) teacherParts.push(cleaned);
       continue;
     }
-    if (weekLineIdx >= 0 && i === weekLineIdx - 1 && titleLines.length > 0 && lines[i].length <= 24) {
-      if (isBareTeacherNameLine(lines[i])) {
+    if (weekLineIdx >= 0 && i === weekLineIdx - 1 && titleLines.length > 0 && candidateLine.length <= 24) {
+      if (isBareTeacherNameLine(candidateLine)) {
         teacherLineIndices.add(i);
-        const cleaned = cleanTeacherNames(lines[i]);
+        const cleaned = cleanTeacherNames(candidateLine);
         if (cleaned) teacherParts.push(cleaned);
         continue;
       }
     }
-    titleLines.push(lines[i]);
+    titleLines.push(candidateLine);
   }
 
   const title = cleanCjkSpaces(titleLines.join(' '));
-  // Never emit a teacher-only block or empty title as a course
-  if (title.length < 2 || isTeacherLine(title)) return null;
+  // Never emit a teacher-only or location-only block as a course
+  if (title.length < 2 || isTeacherLine(title) || isLocationLine(title)) return null;
 
   const teacher = [...new Set(teacherParts.flatMap((p) => p.split(',').filter(Boolean)))].join(',') || undefined;
+  const location = [...new Set(locationParts.filter(Boolean))].join(',') || undefined;
   const resolvedTime = resolvePeriodTime(periodRange, periodSlots);
 
   return {

@@ -1,4 +1,4 @@
-import { formatActiveWeeks, isTeacherLine } from './academic';
+import { formatActiveWeeks, isLocationLine, isTeacherLine } from './academic';
 import { addDays, pad2, toLocalDateKey, WEEKDAY_SHORT_ZH } from './dates';
 import { createQuest, makeId } from './quests';
 import type { Difficulty, ImportDraftItem, Quest, StatKey } from './types';
@@ -298,10 +298,10 @@ export function parseFreeTextToDrafts(
   const drafts: ImportDraftItem[] = [];
 
   for (const rawLine of lines) {
-    // Skip pure header lines or standalone teacher lines commonly found in course schedule screenshots
+    // Skip pure header lines, standalone teacher lines, or standalone classroom lines
     if (/^(星期[一二三四五六日天]\s*){3,}$/.test(rawLine)) continue;
     if (/^(节次|时间|周[一二三四五六日天]|上午|下午|晚上|课表|课程表)$/.test(rawLine)) continue;
-    if (isTeacherLine(rawLine)) continue;
+    if (isTeacherLine(rawLine) || isLocationLine(rawLine)) continue;
 
     let working = rawLine;
 
@@ -377,7 +377,7 @@ export function parseFreeTextToDrafts(
       .replace(/^[\s,;，；:：-]+|[\s,;，；:：-]+$/g, '')
       .trim();
 
-    if (title.length < 2 || isTeacherLine(title)) continue;
+    if (title.length < 2 || isTeacherLine(title) || isLocationLine(title)) continue;
 
     const kind = repeatDays.length > 0 ? 'daily' : 'side';
     drafts.push({
