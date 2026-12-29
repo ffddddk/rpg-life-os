@@ -46,7 +46,22 @@ git push origin master
 - 如果任意一个远端推送失败（网络、认证或冲突），**不得静默跳过**，必须如实向用户汇报失败原因及具体错误信息，保留本地提交并等待处理。
 - 推送完成后，核对两个远端均已成功更新（如汇报最新 commit 与远端状态）。
 
-## 三、改动验证参考
+## 三、每次更新完后自动打包 APK 文件
+
+每次完成版本更新并提交/推送后（或提交前确认可构建），必须**自动打包对应版本的 Android APK 文件**：
+
+```powershell
+npm.cmd run apk:debug
+```
+
+- 该命令调用 `scripts/build-apk.ps1 -Variant debug`，自动读取 `package.json` 的 `version`，依次执行 `typecheck` → `vite build` → `npx.cmd cap sync android` → Gradle `assembleDebug` → 签名校验，并归档为：
+  `dist-apk/LifeRPG-v<version>-debug.apk`
+- 若用户明确要求正式包，改用 `npm.cmd run apk:release`。
+- `dist-apk/*.apk` 与 `dist-apk/*.idsig` 已在 `.gitignore` 中忽略，**不要**将 APK 二进制提交至 Git 仓库。
+- **失败处理与汇报**：若构建环境缺失或 Gradle 编译失败，**不得静默跳过**，必须如实汇报具体报错原因；打包成功后需向用户汇报 APK 归档路径、文件大小及签名校验结果。
+- 若工作区存在未提交的其他改动，打包结果会包含当前工作区内容，汇报时需明确说明。
+
+## 四、改动验证参考
 
 - 涉及 TypeScript / React / 逻辑改动时，在提交与推送前执行 `npm.cmd run check`（`typecheck` + `test:run` + `build`）。
-- 涉及 Android 原生代码改动时，按需执行 `npm.cmd run apk:debug` 或检查 Gradle 构建。
+- 每次更新版本完成后的 APK 打包（`npm.cmd run apk:debug`）会自动覆盖 `typecheck`、`vite build` 与 Capacitor 同步校验。

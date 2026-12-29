@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.1] - 2026-12-30
+### Added & Changed
+- **新增固定规范（`AGENTS.md` 第三条）**：明确每次更新完成后必须自动执行 `npm.cmd run apk:debug` 打包对应版本的 Android APK（归档至 `dist-apk/LifeRPG-v<version>-debug.apk`，不纳入 Git 追踪），若构建失败需如实汇报。
+- **版本号同步**：`package.json` 与 `SettingsModal.tsx` 更新为 `1.3.1`，`android/app/build.gradle` 递增为 `versionCode 6` / `versionName "1.3.1"`。
+
 ## [1.3.0] - 2026-12-30
 ### Added
 - **教务课表导入框架（参考 WakeUp 课程表架构）**：
