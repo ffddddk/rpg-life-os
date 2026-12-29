@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.2] - 2026-12-30
+### Added & Changed
+- **新增固定规范（`AGENTS.md` 第五条）**：明确每次更新与打包必须确保覆盖安装不销毁用户已有数据（设置、课表、日程、打卡、连胜、金币、属性、背包与成就等），固化 4 项强制核查要求：保持 `applicationId`/`appId`、递增 `versionCode` 与签名证书 SHA-256 不变；保持 WebView 存储源与 `STORAGE_KEY`（`liferpg_console_save_v1`）不变；`SaveData` 结构变更必须递增 `CURRENT_SCHEMA_VERSION` 并编写幂等无损迁移；升级前需补充/运行迁移回归测试并校验 APK 签名指纹。
+- **版本号同步**：`package.json` 与 `SettingsModal.tsx` 更新为 `1.3.2`，`android/app/build.gradle` 递增为 `versionCode 7` / `versionName "1.3.2"`。
+
 ## [1.3.1] - 2026-12-30
 ### Added & Changed
 - **新增固定规范（`AGENTS.md` 第三条）**：明确每次更新完成后必须自动执行 `npm.cmd run apk:debug` 打包对应版本的 Android APK（归档至 `dist-apk/LifeRPG-v<version>-debug.apk`，不纳入 Git 追踪），若构建失败需如实汇报。

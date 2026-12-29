@@ -65,3 +65,26 @@ npm.cmd run apk:debug
 
 - 涉及 TypeScript / React / 逻辑改动时，在提交与推送前执行 `npm.cmd run check`（`typecheck` + `test:run` + `build`）。
 - 每次更新版本完成后的 APK 打包（`npm.cmd run apk:debug`）会自动覆盖 `typecheck`、`vite build` 与 Capacitor 同步校验。
+
+## 五、每次更新确保安装包更新不销毁已有数据
+
+每次更新与打包都必须保证真机覆盖安装后**完整保留用户已有数据**（包括设置、课表、日程、打卡、连胜、子任务、备注、金币/等级/经验/属性、背包与成就等），严禁因升级导致数据被清空或重置：
+
+1. **Android 覆盖安装身份与签名不变**
+   - `android/app/build.gradle` 中的 `applicationId` 与 `capacitor.config.ts` 中的 `appId` 必须永久保持 `"com.liferpg.console"`。
+   - `versionCode` 每次严格 +1（整数），禁止回退或重复。
+   - **签名证书一致**：每次打包必须沿用同一签名证书（当前 Debug 证书 SHA-256：`31172ef7f2b35c495e4f1a66285a76fba811ecb29d695adc843cf22b22c7f928`）；禁止擅自更换签名证书，否则会导致无法覆盖安装或被迫卸载丢数据。
+   - 保持 `android/app/src/main/AndroidManifest.xml` 中 `android:allowBackup="true"` 不变（除非用户明确要求调整）。
+
+2. **WebView 存储源与键名不变**
+   - 禁止随意修改 `capacitor.config.ts` 中影响 WebView Origin 的配置（如 `server.androidScheme`、`server.hostname`），以免切换源后原 `localStorage` 数据不可见。
+   - `src/state/useGameStore.ts` 中的 `STORAGE_KEY` 必须永久保持 `'liferpg_console_save_v1'`；不得改名、清空或在新版本首次启动时重置已有存档。
+
+3. **存档 Schema 向后兼容与幂等迁移**
+   - 任何涉及 `SaveData` 结构（`hero` 金币/等级/属性、`quests` 课表/日程/子任务/打卡/备注、`preferences` 设置/学期配置/节次时间/传送门/教务导入等）的改动，必须在 `src/domain/migrations.ts` 中递增 `CURRENT_SCHEMA_VERSION` 并编写幂等的兼容迁移逻辑（只补齐缺失字段或做无损转换，不丢弃旧数据）。
+   - 避免在迁移中因缺少可选字段或旧版格式抛错而触发回退到初始种子存档（导致后续写入覆盖用户原有数据）。
+   - 重新导入课表等操作继续遵循非破坏性增量合并策略，保留原有打卡、连胜、子任务与备注。
+
+4. **升级前核查与测试要求**
+   - 涉及存档结构或迁移改动时，必须在 `tests/migrations.test.ts` 中覆盖旧版存档升级测试（验证设置、课表、日程、金币等关键字段无损保留），并执行 `npm.cmd run test:run`。
+   - 每次自动打包 APK 后，必须核对 `apksigner` 校验输出的证书 SHA-256 指纹与上一版本一致，并在汇报中确认升级覆盖安装安全性。
