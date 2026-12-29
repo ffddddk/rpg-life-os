@@ -15,9 +15,23 @@ describe('save migrations & backup', () => {
   it('fills missing preference fields when migrating older save', () => {
     const partial = { hero: { level: 3, xp: 10, gold: 50 }, quests: [] };
     const migrated = validateAndMigrateSave(partial, '2026-12-29');
+    expect(migrated.schemaVersion).toBe(2);
     expect(migrated.hero.level).toBe(3);
     expect(migrated.preferences.layoutPreset).toBe('classic');
     expect(migrated.preferences.portalLinks[0].url).toBe('https://antigravity.google');
+    expect(migrated.preferences.eduImport.desktopMode).toBe(false);
+    expect(migrated.preferences.eduImport.manifestUrl).toBeUndefined();
+  });
+
+  it('drops non-https manifestUrl when validating migrated save', () => {
+    const partial = {
+      hero: { level: 1, xp: 0, gold: 0 },
+      quests: [],
+      preferences: { eduImport: { desktopMode: true, manifestUrl: 'http://insecure.example/m.json' } },
+    };
+    const migrated = validateAndMigrateSave(partial, '2026-12-29');
+    expect(migrated.preferences.eduImport.desktopMode).toBe(true);
+    expect(migrated.preferences.eduImport.manifestUrl).toBeUndefined();
   });
 
   it('rejects corrupt save JSON', () => {

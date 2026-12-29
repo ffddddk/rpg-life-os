@@ -43,6 +43,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
     totalWeeks: DEFAULT_ACADEMIC_CONFIG.totalWeeks,
     periodSlots: clonePeriodSlots(DEFAULT_ACADEMIC_CONFIG.periodSlots),
   },
+  eduImport: {
+    desktopMode: false,
+  },
 };
 
 export function createSeedSave(todayKey = toLocalDateKey()): SaveData {
@@ -56,7 +59,7 @@ export function createSeedSave(todayKey = toLocalDateKey()): SaveData {
   const bossDef = BOSS_CATALOG[0];
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     lastActiveDate: todayKey,
     createdAt: nowIso,
     hero: {

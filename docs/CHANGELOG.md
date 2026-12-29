@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.0] - 2026-12-30
+### Added
+- **教务课表导入框架（参考 WakeUp 课程表架构）**：
+  - 新增纯 TS 领域解析层 `src/domain/eduImport.ts` 与适配器注册表 `src/registries/eduAdapterRegistry.ts`，定义统一中间结构 `EduCourseEntry` / `EduParseResult` 并复用现有 `resolvePeriodTime`、`markDuplicates` 与 `applyMergeDraftsToQuests` 安全增量合并流程（保留打卡、连胜、子任务与备注）。
+  - 内置通用 HTML 课表表格启发式解析器（零 DOM 依赖，支持 `rowspan`/`colspan`、单格多课、中英文星期表头、节次、周次范围、教师与教室），并兼容 WakeUp `DxParseBean` / `DxClassItem[]` JSON 与自定义脚本输出。
+  - 支持可选的 **HTTPS 远程适配清单**热更新（`validateEduManifest` / `fetchEduManifestFromHttps`），严格限制清单仅允许 `https://` 地址，默认纯离线运行。
+  - 新增 Android 原生 Capacitor 插件 `EduWebViewPlugin` 与独立浏览器页面 `EduImportActivity`（网址栏、PC/手机 UA 切换、加载进度条、系统栏 insets 适配、同源 `iframe` 脚本提取、退出自动清理 Cookie/缓存/表单历史；SSL 证书异常改为弹窗由用户显式确认）。
+  - `QuickImportModal` 新增「教务导入」标签，支持学校预设、网址记忆、适配器选择、电脑版 UA 开关、粘贴网页 HTML/JSON 兜底及远程 HTTPS 清单管理。
+- **校园内网 HTTP 兼容配置**：新增 `android/app/src/main/res/xml/network_security_config.xml` 并在 `AndroidManifest.xml` 中挂载，允许教务内置浏览器访问仅支持 `http://` 的校内教务门户（保留系统 CA 校验；远程适配清单仍强制要求 `https://`，主 WebView 保持 `allowMixedContent: false`）。
+- **测试与存档迁移**：存档 `CURRENT_SCHEMA_VERSION` 升至 `2`（幂等补齐 `preferences.eduImport` 并过滤非 HTTPS 的 `manifestUrl`）；新增 `tests/eduImport.test.ts` 与 v1→v2 迁移测试用例。
+
+### Changed
+- **版本号同步**：`package.json` 与 `SettingsModal.tsx` 更新为 `1.3.0`，`android/app/build.gradle` 递增为 `versionCode 5` / `versionName "1.3.0"`。
+
 ## [1.2.1] - 2026-12-30
 ### Added & Changed
 - **项目固定开发规范（`AGENTS.md`）**：新增仓库根目录规范文件，明确两条强制要求：

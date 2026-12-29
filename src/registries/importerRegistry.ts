@@ -1,3 +1,5 @@
+import { DEFAULT_ACADEMIC_CONFIG } from '../domain/academic';
+import { eduCoursesToDrafts, parseGenericEduHtml } from '../domain/eduImport';
 import {
   parseCsvToDrafts,
   parseFreeTextToDrafts,
@@ -20,6 +22,16 @@ export interface ImporterStrategy {
  * To add a university-specific schedule format, just register one new ImporterStrategy here.
  */
 export const IMPORTER_REGISTRY: ImporterStrategy[] = [
+  {
+    id: 'edu-html',
+    label: '教务网页表格 (.html)',
+    extensions: ['.html', '.htm'],
+    description: '通用教务课表 HTML <table> 启发式解析',
+    parse: (input) => {
+      const res = parseGenericEduHtml(input);
+      return res.ok ? eduCoursesToDrafts(res.courses, DEFAULT_ACADEMIC_CONFIG.periodSlots) : [];
+    },
+  },
   {
     id: 'ics',
     label: '日历 / 课表文件 (.ics)',
@@ -58,6 +70,10 @@ export function autoDetectAndParse(
   const trimmed = content.trim();
   if (lower.endsWith('.ics') || trimmed.includes('BEGIN:VEVENT')) {
     return parseIcsToDrafts(content);
+  }
+  if (lower.endsWith('.html') || lower.endsWith('.htm') || /<table\b/i.test(trimmed)) {
+    const res = parseGenericEduHtml(content);
+    if (res.ok) return eduCoursesToDrafts(res.courses, DEFAULT_ACADEMIC_CONFIG.periodSlots);
   }
   if (lower.endsWith('.json') || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
     try {

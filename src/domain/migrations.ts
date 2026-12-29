@@ -1,6 +1,7 @@
 import { DEFAULT_ACADEMIC_CONFIG, sanitizePeriodSlots } from './academic';
 import { DEFAULT_PORTAL_LINKS } from './catalogs';
 import { toLocalDateKey } from './dates';
+import { validateEduManifest } from './eduImport';
 import {
   createSeedSave,
   DEFAULT_HOME_WIDGET_ORDER,
@@ -9,7 +10,7 @@ import {
 } from './seed';
 import type { HomeWidgetId, NavTabId, SaveData } from './types';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 function mergeUniqueOrder<T extends string>(candidate: unknown, defaults: T[]): T[] {
   const validSet = new Set<string>(defaults);
@@ -72,6 +73,28 @@ export function validateAndMigrateSave(raw: unknown, todayKey = toLocalDateKey()
         ? Math.round(rawAcademic.totalWeeks)
         : DEFAULT_ACADEMIC_CONFIG.totalWeeks,
     periodSlots: sanitizePeriodSlots(rawAcademic?.periodSlots),
+  };
+
+  const rawEdu = obj.preferences?.eduImport;
+  let cachedManifest = undefined;
+  if (rawEdu?.cachedManifest) {
+    try {
+      cachedManifest = validateEduManifest(rawEdu.cachedManifest);
+    } catch {
+      cachedManifest = undefined;
+    }
+  }
+  prefs.eduImport = {
+    lastUrl: typeof rawEdu?.lastUrl === 'string' ? rawEdu.lastUrl : undefined,
+    lastSchoolName: typeof rawEdu?.lastSchoolName === 'string' ? rawEdu.lastSchoolName : undefined,
+    lastAdapterId: typeof rawEdu?.lastAdapterId === 'string' ? rawEdu.lastAdapterId : undefined,
+    desktopMode: Boolean(rawEdu?.desktopMode),
+    manifestUrl:
+      typeof rawEdu?.manifestUrl === 'string' && /^https:\/\//i.test(rawEdu.manifestUrl.trim())
+        ? rawEdu.manifestUrl.trim()
+        : undefined,
+    cachedManifest,
+    manifestFetchedAt: typeof rawEdu?.manifestFetchedAt === 'string' ? rawEdu.manifestFetchedAt : undefined,
   };
 
   return {

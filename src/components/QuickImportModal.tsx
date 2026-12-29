@@ -3,12 +3,18 @@ import {
   CalendarDays,
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
+  CloudDownload,
   FileUp,
+  Globe,
   ImagePlus,
+  MonitorSmartphone,
   RefreshCw,
   RotateCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Type,
   X,
 } from 'lucide-react';
@@ -23,18 +29,29 @@ import {
 } from '../domain/academic';
 import { STAT_META } from '../domain/catalogs';
 import { toLocalDateKey, WEEKDAY_SHORT_ZH } from '../domain/dates';
+import {
+  eduCoursesToDrafts,
+  fetchEduManifestFromHttps,
+  parseEduScriptResult,
+} from '../domain/eduImport';
 import { markDuplicates, parseFreeTextToDrafts } from '../domain/importer';
 import { recognizeTimetableGridFromCanvas } from '../domain/timetableGrid';
 import type { Difficulty, ImportDraftItem, StatKey } from '../domain/types';
+import {
+  getAllEduAdapters,
+  getAllSchoolPresets,
+  resolveEduAdapter,
+} from '../registries/eduAdapterRegistry';
 import { autoDetectAndParse } from '../registries/importerRegistry';
 import { useGameStore } from '../state/useGameStore';
+import { isEduWebViewSupported, openEduWebViewImporter } from '../utils/eduWebView';
 
 interface QuickImportModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-type ImportMode = 'ocr' | 'text' | 'file';
+type ImportMode = 'edu' | 'ocr' | 'text' | 'file';
 
 const MAX_GRID_SIDE = 2400;
 const MAX_FALLBACK_SIDE = 2000;
@@ -132,11 +149,23 @@ const SAMPLE_TEXT = `周一 08:30-10:05 信号与系统 @教一105
 export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
   const quests = useGameStore((s) => s.save.quests);
   const academic = useGameStore((s) => s.save.preferences.academic);
+  const eduConfig = useGameStore((s) => s.save.preferences.eduImport);
   const updateAcademicConfig = useGameStore((s) => s.updateAcademicConfig);
+  const updateEduImportConfig = useGameStore((s) => s.updateEduImportConfig);
   const importDrafts = useGameStore((s) => s.importDrafts);
   const showToast = useGameStore((s) => s.showToast);
 
   const [mode, setMode] = useState<ImportMode>('ocr');
+  const [eduUrl, setEduUrl] = useState(eduConfig.lastUrl || '');
+  const [eduSchoolName, setEduSchoolName] = useState(eduConfig.lastSchoolName || '');
+  const [eduAdapterId, setEduAdapterId] = useState(eduConfig.lastAdapterId || 'auto');
+  const [eduDesktopMode, setEduDesktopMode] = useState(Boolean(eduConfig.desktopMode));
+  const [eduLoading, setEduLoading] = useState(false);
+  const [eduPasteOpen, setEduPasteOpen] = useState(false);
+  const [eduRawPayload, setEduRawPayload] = useState('');
+  const [manifestOpen, setManifestOpen] = useState(false);
+  const [manifestUrlInput, setManifestUrlInput] = useState(eduConfig.manifestUrl || '');
+  const [manifestLoading, setManifestLoading] = useState(false);
   const [rawText, setRawText] = useState('');
   const [drafts, setDrafts] = useState<ImportDraftItem[]>([]);
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -161,6 +190,107 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
   const todayKey = toLocalDateKey();
   const todayWeekBadge = formatTermWeekBadge(todayKey, academic);
   const firstSlot = academic.periodSlots[0];
+  const eduNativeSupported = isEduWebViewSupported();
+  const eduPresets = getAllSchoolPresets(eduConfig.cachedManifest);
+  const eduAdapters = getAllEduAdapters(eduConfig.cachedManifest);
+
+  const handleEduPayload = (payload: string, sourceUrl?: string) => {
+    const res = parseEduScriptResult(payload, sourceUrl);
+    if (!res.ok || res.courses.length === 0) {
+      showToast('教务课表解析失败', res.message || '未识别到有效课程，请确认已切换到个人课表页', 'warn');
+      return;
+    }
+    const items = eduCoursesToDrafts(res.courses, academic.periodSlots);
+    applyParsed(items);
+    showToast(
+      `已解析 ${items.length} 门次课程`,
+      `适配器：${res.adapterId} · 请核对后安全合并`,
+      'loot'
+    );
+  };
+
+  const handleLaunchEduWebView = async () => {
+    const trimmed = eduUrl.trim();
+    if (!trimmed) {
+      showToast('请先输入教务网址', '例如 https://jwgl.你的学校.edu.cn', 'warn');
+      return;
+    }
+    const normalizedUrl = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const adapter = resolveEduAdapter(eduAdapterId, normalizedUrl, eduConfig.cachedManifest);
+
+    updateEduImportConfig({
+      lastUrl: normalizedUrl,
+      lastSchoolName: eduSchoolName.trim() || undefined,
+      lastAdapterId: eduAdapterId,
+      desktopMode: eduDesktopMode,
+    });
+
+    setEduLoading(true);
+    try {
+      const result = await openEduWebViewImporter({
+        url: normalizedUrl,
+        schoolName: eduSchoolName.trim() || undefined,
+        desktopMode: eduDesktopMode,
+        extractScript: adapter.extractScript,
+      });
+      if (result.url) setEduUrl(result.url);
+      if (typeof result.desktopMode === 'boolean') {
+        setEduDesktopMode(result.desktopMode);
+        updateEduImportConfig({
+          lastUrl: result.url || normalizedUrl,
+          desktopMode: result.desktopMode,
+        });
+      }
+      if (result.status === 'ok' && result.payload) {
+        setEduRawPayload(result.payload.slice(0, 1200));
+        handleEduPayload(result.payload, result.url || normalizedUrl);
+      } else if (result.status === 'error') {
+        showToast('教务浏览器提示', result.error || '未能提取到课表', 'warn');
+        if (!eduNativeSupported) setEduPasteOpen(true);
+      }
+    } catch (err) {
+      showToast('打开教务浏览器失败', err instanceof Error ? err.message : '未知错误', 'warn');
+    } finally {
+      setEduLoading(false);
+    }
+  };
+
+  const handleFetchManifest = async () => {
+    const url = manifestUrlInput.trim();
+    if (!url) {
+      showToast('请输入 HTTPS 清单地址', '', 'warn');
+      return;
+    }
+    setManifestLoading(true);
+    try {
+      const manifest = await fetchEduManifestFromHttps(url);
+      updateEduImportConfig({
+        manifestUrl: url,
+        cachedManifest: manifest,
+        manifestFetchedAt: new Date().toISOString(),
+      });
+      showToast(
+        '适配清单已更新',
+        `版本 v${manifest.version} · 学校 ${manifest.schools?.length || 0} · 适配器 ${manifest.adapters?.length || 0}`,
+        'loot'
+      );
+    } catch (err) {
+      showToast('清单拉取失败', err instanceof Error ? err.message : '请检查地址或网络', 'warn');
+    } finally {
+      setManifestLoading(false);
+    }
+  };
+
+  const handleClearManifest = () => {
+    updateEduImportConfig({
+      manifestUrl: undefined,
+      cachedManifest: undefined,
+      manifestFetchedAt: undefined,
+    });
+    setManifestUrlInput('');
+    setEduAdapterId('auto');
+    showToast('已清除远程适配缓存', '已恢复为纯离线内置模式', 'info');
+  };
 
   const applyParsed = (items: ImportDraftItem[]) => {
     const marked = markDuplicates(items, quests);
@@ -370,11 +500,12 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
         </div>
 
         {/* Mode tabs */}
-        <div className="grid grid-cols-3 gap-1.5 p-3 border-b" style={{ borderColor: 'var(--border)' }}>
+        <div className="grid grid-cols-4 gap-1.5 p-3 border-b" style={{ borderColor: 'var(--border)' }}>
           {[
-            { id: 'ocr', label: '拍照 / 截图', icon: Camera },
-            { id: 'text', label: '粘贴文本解析', icon: Type },
-            { id: 'file', label: '.ics / .csv', icon: FileUp },
+            { id: 'edu', label: '教务导入', icon: Globe },
+            { id: 'ocr', label: '拍照/截图', icon: Camera },
+            { id: 'text', label: '粘贴文本', icon: Type },
+            { id: 'file', label: '.ics/.csv', icon: FileUp },
           ].map((m) => {
             const Icon = m.icon;
             const active = mode === m.id;
@@ -399,6 +530,222 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+          {mode === 'edu' && (
+            <div className="space-y-2.5">
+              {/* Built-in / remote school & URL card */}
+              <div
+                className="rounded-2xl border p-3 space-y-2.5 text-[11px]"
+                style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-xs">
+                    <Globe size={14} style={{ color: 'var(--accent)' }} />
+                    教务网页一键提取
+                  </span>
+                  <span
+                    className="text-[10px] px-1.5 py-0.5 rounded-full font-semibold"
+                    style={{
+                      background: eduNativeSupported ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                      color: eduNativeSupported ? 'var(--accent)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {eduNativeSupported ? 'Android 原生就绪' : '网页端仅支持粘贴'}
+                  </span>
+                </div>
+
+                {eduPresets.length > 1 && (
+                  <div className="space-y-1">
+                    <label className="text-[10px]" style={{ color: 'var(--text-muted)' }}>学校预设</label>
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const picked = eduPresets.find((p) => p.id === e.target.value);
+                        if (!picked) return;
+                        setEduSchoolName(picked.id === 'custom' ? '' : picked.name);
+                        if (picked.url) setEduUrl(picked.url);
+                        setEduAdapterId(picked.adapterId || 'auto');
+                        if (typeof picked.desktopMode === 'boolean') setEduDesktopMode(picked.desktopMode);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl border text-xs"
+                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                    >
+                      <option value="">选择学校预设快速填入...</option>
+                      {eduPresets.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="text-[10px]" style={{ color: 'var(--text-muted)' }}>教务系统 / 统一认证网址</label>
+                  <input
+                    type="url"
+                    value={eduUrl}
+                    onChange={(e) => setEduUrl(e.target.value)}
+                    placeholder="https://jwgl.example.edu.cn"
+                    className="w-full px-2.5 py-2 rounded-xl border text-xs"
+                    style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[10px]" style={{ color: 'var(--text-muted)' }}>备注名称（可选）</label>
+                    <input
+                      type="text"
+                      value={eduSchoolName}
+                      onChange={(e) => setEduSchoolName(e.target.value)}
+                      placeholder="如：我的教务"
+                      className="w-full px-2 py-1.5 rounded-xl border text-[11px]"
+                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px]" style={{ color: 'var(--text-muted)' }}>解析适配器</label>
+                    <select
+                      value={eduAdapterId}
+                      onChange={(e) => setEduAdapterId(e.target.value)}
+                      className="w-full px-2 py-1.5 rounded-xl border text-[11px]"
+                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                    >
+                      <option value="auto">自动匹配（推荐）</option>
+                      {eduAdapters.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.source === 'remote' ? '[远程] ' : ''}{a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setEduDesktopMode((v) => !v)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-[10px] font-semibold"
+                    style={{
+                      background: eduDesktopMode ? 'var(--accent-soft)' : 'var(--bg-elevated)',
+                      color: eduDesktopMode ? 'var(--accent)' : 'var(--text-muted)',
+                      borderColor: eduDesktopMode ? 'var(--accent)' : 'var(--border)',
+                    }}
+                  >
+                    <MonitorSmartphone size={13} />
+                    电脑版 UA：{eduDesktopMode ? '已开启' : '关闭'}
+                  </button>
+                  <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                    支持同源 iframe · 退出清缓存
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={eduLoading}
+                  onClick={() => void handleLaunchEduWebView()}
+                  className="btn-accent w-full py-2.5 text-xs font-bold disabled:opacity-50"
+                >
+                  {eduLoading ? '正在打开教务浏览器...' : '打开教务并提取课表'}
+                </button>
+              </div>
+
+              {/* Paste HTML / JSON fallback (great for desktop / web preview / custom scripts) */}
+              <div
+                className="rounded-2xl border overflow-hidden"
+                style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setEduPasteOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-2.5 text-[11px] font-bold"
+                >
+                  <span>粘贴课表表格 HTML / WakeUp JSON 解析</span>
+                  {eduPasteOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                {eduPasteOpen && (
+                  <div className="px-3 pb-3 space-y-2 border-t pt-2.5" style={{ borderColor: 'var(--border)' }}>
+                    <textarea
+                      rows={4}
+                      value={eduRawPayload}
+                      onChange={(e) => setEduRawPayload(e.target.value)}
+                      placeholder={'支持粘贴：\n1. 教务网页课表的 <table>...</table> HTML\n2. 自定义脚本输出的课程 JSON 数组\n3. WakeUp 兼容的 DxParseBean JSON'}
+                      className="w-full p-2 rounded-xl border text-[11px] font-mono leading-relaxed"
+                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleEduPayload(eduRawPayload, eduUrl.trim() || undefined)}
+                      className="btn-soft w-full py-2 text-xs font-bold"
+                    >
+                      解析教务内容成预览清单
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Optional HTTPS remote manifest updater */}
+              <div
+                className="rounded-2xl border overflow-hidden"
+                style={{ background: 'var(--bg)', borderColor: 'var(--border)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setManifestOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-2.5 text-[11px] font-bold"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <CloudDownload size={13} style={{ color: 'var(--accent)' }} />
+                    远程 HTTPS 适配清单（可选）
+                  </span>
+                  {manifestOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                {manifestOpen && (
+                  <div className="px-3 pb-3 space-y-2 border-t pt-2.5 text-[10px]" style={{ borderColor: 'var(--border)' }}>
+                    <p style={{ color: 'var(--text-muted)' }}>
+                      默认纯离线运行；如需热更新特定学校预设或 JS 解析脚本，可填写你信任的 <code>https://</code> JSON 清单地址。
+                    </p>
+                    <input
+                      type="url"
+                      value={manifestUrlInput}
+                      onChange={(e) => setManifestUrlInput(e.target.value)}
+                      placeholder="https://example.com/edu-adapters.json"
+                      className="w-full px-2.5 py-1.5 rounded-xl border text-[11px]"
+                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text)' }}
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={manifestLoading}
+                        onClick={() => void handleFetchManifest()}
+                        className="btn-soft flex-1 py-1.5 text-[11px] font-bold disabled:opacity-50"
+                      >
+                        {manifestLoading ? '拉取中...' : '拉取并更新'}
+                      </button>
+                      {eduConfig.cachedManifest && (
+                        <button
+                          type="button"
+                          onClick={handleClearManifest}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+                        >
+                          <Trash2 size={12} />
+                          清除
+                        </button>
+                      )}
+                    </div>
+                    {eduConfig.cachedManifest && (
+                      <div
+                        className="p-2 rounded-xl"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--text)' }}
+                      >
+                        已缓存 v{eduConfig.cachedManifest.version}：学校 {eduConfig.cachedManifest.schools?.length || 0} 所，自定义脚本 {eduConfig.cachedManifest.adapters?.length || 0} 个
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {mode === 'ocr' && (
             <div className="space-y-3">
               {/* Quick semester week 1 & period time bar */}

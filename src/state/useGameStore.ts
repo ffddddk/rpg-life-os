@@ -18,6 +18,7 @@ import { createSeedSave, DEFAULT_PREFERENCES } from '../domain/seed';
 import type {
   AcademicConfig,
   ActiveFocus,
+  EduImportConfig,
   EquipSlot,
   HomeWidgetId,
   ImportDraftItem,
@@ -149,6 +150,7 @@ interface GameStore {
   // Preferences & Portal & Backup
   updatePreferences: (patch: Partial<UserPreferences>) => void;
   updateAcademicConfig: (patch: Partial<AcademicConfig>) => void;
+  updateEduImportConfig: (patch: Partial<EduImportConfig>) => void;
   syncCourseTimesWithPeriods: () => number;
   moveHomeWidget: (id: HomeWidgetId, dir: -1 | 1) => void;
   toggleHomeWidget: (id: HomeWidgetId) => void;
@@ -548,6 +550,20 @@ export const useGameStore = create<GameStore>((set, get) => {
     updatePreferences: (patch) => {
       const cur = get().save;
       commit({ ...cur, preferences: { ...cur.preferences, ...patch } });
+    },
+
+    updateEduImportConfig: (patch) => {
+      const cur = get().save;
+      commit({
+        ...cur,
+        preferences: {
+          ...cur.preferences,
+          eduImport: {
+            ...cur.preferences.eduImport,
+            ...patch,
+          },
+        },
+      });
     },
 
     updateAcademicConfig: (patch) => {

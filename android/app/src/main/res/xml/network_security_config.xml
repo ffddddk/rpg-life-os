@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+      Allow cleartext HTTP so EduImportActivity can open arbitrary university
+      intranet academic portals (http://jwgl.*.edu.cn, 10.x.x.x, etc.).
+      Remote adapter manifests are still strictly restricted to https:// in app code,
+      and the main Capacitor WebView keeps allowMixedContent = false.
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

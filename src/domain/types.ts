@@ -236,6 +236,40 @@ export interface AcademicConfig {
   periodSlots: PeriodSlot[];
 }
 
+export interface EduSchoolPreset {
+  id: string;
+  name: string;
+  url: string;
+  adapterId: string;
+  desktopMode?: boolean;
+  note?: string;
+}
+
+export interface RemoteEduAdapterDef {
+  id: string;
+  name: string;
+  description?: string;
+  urlPatterns?: string[];
+  script: string;
+}
+
+export interface EduAdapterManifest {
+  version: number;
+  updatedAt?: string;
+  schools?: EduSchoolPreset[];
+  adapters?: RemoteEduAdapterDef[];
+}
+
+export interface EduImportConfig {
+  lastUrl?: string;
+  lastSchoolName?: string;
+  lastAdapterId?: string;
+  desktopMode: boolean;
+  manifestUrl?: string;
+  cachedManifest?: EduAdapterManifest;
+  manifestFetchedAt?: string;
+}
+
 export interface UserPreferences {
   layoutPreset: LayoutPreset;
   themeMode: ThemeMode;
@@ -257,6 +291,7 @@ export interface UserPreferences {
   portalLinks: PortalLink[];
   showCompletedInSchedule: boolean;
   academic: AcademicConfig;
+  eduImport: EduImportConfig;
 }
 
 export interface DiagnosticEntry {
@@ -326,5 +361,5 @@ export interface ImportDraftItem {
   conflictAction?: 'skip' | 'update' | 'add';
   /** Short readable summary of the matched original record */
   existingSummary?: string;
-  source: 'ocr' | 'ics' | 'csv' | 'text' | 'json';
+  source: 'ocr' | 'ics' | 'csv' | 'text' | 'json' | 'edu';
 }
