@@ -1,9 +1,10 @@
-import { Check, Clock, MapPin, Play, Plus } from 'lucide-react';
+import { AlertTriangle, Check, Clock, MapPin, Play, Plus } from 'lucide-react';
 import { formatActiveWeeks } from '../domain/academic';
 import { DIFFICULTY_META } from '../domain/balance';
 import { STAT_META } from '../domain/catalogs';
 import { getNowMinutes, parseTimeToMinutes } from '../domain/dates';
 import { getScheduledQuestsForDate, isQuestCompletedOnDate } from '../domain/quests';
+import { findDayTimeConflicts, layoutDayTimelineColumns } from '../domain/scheduleAudit';
 import type { AcademicConfig, Quest } from '../domain/types';
 import { getPaletteColor } from '../registries/themeRegistry';
 
@@ -39,6 +40,8 @@ export function DayTimelineView({
   onOpenImport,
 }: DayTimelineViewProps) {
   const items = getScheduledQuestsForDate(quests, dateKey, showCompleted, academic);
+  const dayConflicts = findDayTimeConflicts(items);
+  const colLayout = layoutDayTimelineColumns(items);
   const nowMin = getNowMinutes();
   const minHour = Math.min(dayStartHour, ...items.map((q) => Math.floor((parseTimeToMinutes(q.startTime) ?? 23 * 60) / 60)));
   const maxHour = Math.max(dayEndHour, minHour + 4);
@@ -83,6 +86,22 @@ export function DayTimelineView({
         </span>
       </div>
 
+      {dayConflicts.size > 0 && (
+        <div
+          className="flex items-center gap-2 px-3.5 py-2 border-b text-[11px] font-medium"
+          style={{
+            borderColor: 'var(--border)',
+            background: 'rgba(239, 68, 68, 0.08)',
+            color: '#dc2626',
+          }}
+        >
+          <AlertTriangle size={14} className="shrink-0" />
+          <span>
+            今日有 <strong>{dayConflicts.size}</strong> 项日程存在时间冲突（已并排显示，请核对是否需要去重或调整时间）
+          </span>
+        </div>
+      )}
+
       <div className="relative px-2 py-2.5" style={{ height: `${totalHeight + 20}px` }}>
         {/* Hour gridlines */}
         {hourMarks.map((h, i) => (
@@ -126,21 +145,39 @@ export function DayTimelineView({
           const accent = getPaletteColor(quest.color);
           const diff = DIFFICULTY_META[quest.difficulty];
           const stat = STAT_META[quest.stat];
+          const conflicts = dayConflicts.get(quest.id) || [];
+          const hasConflict = conflicts.length > 0;
+          const slot = colLayout.get(quest.id) || { col: 0, totalCols: 1 };
+          const isSplit = slot.totalCols > 1;
+          const widthExpr = isSplit
+            ? `calc((100% - 56px) / ${slot.totalCols} - 3px)`
+            : 'calc(100% - 56px)';
+          const leftExpr = isSplit
+            ? `calc(48px + ((100% - 56px) / ${slot.totalCols}) * ${slot.col})`
+            : '48px';
 
           return (
             <div
               key={quest.id}
-              className="absolute left-12 right-2 z-10 flex items-center gap-2 px-2.5 py-1.5 border transition-all"
+              className="absolute z-10 flex items-center gap-2 px-2.5 py-1.5 border transition-all"
               style={{
                 top: `${topPx}px`,
+                left: leftExpr,
+                width: widthExpr,
                 minHeight: `${heightPx}px`,
                 borderRadius: 'var(--btn-radius)',
                 background: done
                   ? 'var(--bg-subtle)'
-                  : `color-mix(in srgb, ${accent} 12%, var(--bg-elevated))`,
-                borderColor: done ? 'var(--border)' : `color-mix(in srgb, ${accent} 40%, var(--border))`,
+                  : hasConflict
+                    ? 'color-mix(in srgb, #ef4444 10%, var(--bg-elevated))'
+                    : `color-mix(in srgb, ${accent} 12%, var(--bg-elevated))`,
+                borderColor: done
+                  ? 'var(--border)'
+                  : hasConflict
+                    ? 'rgba(239, 68, 68, 0.55)'
+                    : `color-mix(in srgb, ${accent} 40%, var(--border))`,
                 borderLeftWidth: '4px',
-                borderLeftColor: done ? 'var(--border)' : accent,
+                borderLeftColor: done ? 'var(--border)' : hasConflict ? '#ef4444' : accent,
                 opacity: done ? 0.72 : 1,
               }}
             >
@@ -163,6 +200,11 @@ export function DayTimelineView({
                   <span className={`text-xs font-bold truncate ${done ? 'line-through' : ''}`}>
                     {quest.title}
                   </span>
+                  {hasConflict && (
+                    <span className="text-[9px] font-bold px-1 rounded shrink-0 bg-red-500/15 text-red-600">
+                      冲突
+                    </span>
+                  )}
                   <span
                     className="text-[9px] font-bold px-1 rounded shrink-0"
                     style={{ background: `color-mix(in srgb, ${diff.color} 18%, transparent)`, color: diff.color }}

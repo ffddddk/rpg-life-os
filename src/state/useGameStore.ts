@@ -14,6 +14,7 @@ import {
   uncompleteQuestInSave,
 } from '../domain/quests';
 import type { CreateQuestInput } from '../domain/quests';
+import { deduplicateQuests } from '../domain/scheduleAudit';
 import { createSeedSave, DEFAULT_PREFERENCES } from '../domain/seed';
 import type {
   AcademicConfig,
@@ -116,6 +117,7 @@ interface GameStore {
   completeQuest: (questId: string) => LootResult | null;
   uncompleteQuest: (questId: string) => void;
   importDrafts: (drafts: ImportDraftItem[]) => { added: number; updated: number; skipped: number };
+  deduplicateSavedQuests: () => { removedCount: number; groupsMerged: number };
 
   // Companion
   petCompanion: () => string;
@@ -308,6 +310,24 @@ export const useGameStore = create<GameStore>((set, get) => {
         .join(' · ');
       get().showToast(`课表导入完成`, summary, 'loot');
       return result;
+    },
+
+    deduplicateSavedQuests: () => {
+      const cur = get().save;
+      const res = deduplicateQuests(cur.quests);
+      if (res.removedCount === 0) {
+        get().showToast('未发现重复项目', '当前所有同时间课程/日程均为独立记录', 'info');
+        return { removedCount: 0, groupsMerged: 0 };
+      }
+      commit({ ...cur, quests: res.quests }, true);
+      sound.playCoin(cur.preferences.soundEnabled);
+      hapticSuccess(cur.preferences.hapticsEnabled);
+      get().showToast(
+        `一键去重完成：已清理 ${res.removedCount} 条重复项`,
+        `已自动保留连胜最高与信息最完整的 ${res.groupsMerged} 组原记录`,
+        'loot'
+      );
+      return { removedCount: res.removedCount, groupsMerged: res.groupsMerged };
     },
 
     petCompanion: () => {

@@ -212,22 +212,45 @@ export function splitCellByDashedDividers(
   if (innerW <= 12 || innerH <= 24) return [{ start: y0, end: y1 }];
 
   const darkPerRow = new Int32Array(innerH);
+  const spanPerRow = new Int32Array(innerH);
+  const segPerRow = new Int32Array(innerH);
   for (let ry = 0; ry < innerH; ry += 1) {
     const off = (sy + ry) * w;
     let cnt = 0;
+    let minX = -1;
+    let maxX = -1;
+    let segs = 0;
+    let inRun = false;
     for (let x = sx; x < ex; x += 1) {
-      if (gray[off + x] < 190) cnt += 1;
+      // Use 222 threshold so anti-aliased thin 1px dashed lines remain detectable after scaling
+      if (gray[off + x] < 222) {
+        cnt += 1;
+        if (minX === -1) minX = x;
+        maxX = x;
+        if (!inRun) {
+          segs += 1;
+          inRun = true;
+        }
+      } else {
+        inRun = false;
+      }
     }
     darkPerRow[ry] = cnt;
+    spanPerRow[ry] = minX >= 0 ? maxX - minX + 1 : 0;
+    segPerRow[ry] = segs;
   }
 
   // Find thin horizontal bands with concentrated dashes & whitespace above and below
   // (Wide columns like multi-teacher cells have shorter centered dashes relative to innerW,
-  // so check either >= 30% of cell width OR >= 50px dark span with thin height <= 6px.)
+  // so check either >= 25% dark coverage, OR >= 5 horizontal dash segments spanning >= 22% width,
+  // OR >= 40px dark pixels spanning >= 24% width with thin height <= 7px.)
   const dividerCenters: number[] = [];
   let ry = 0;
   while (ry < innerH) {
-    const isDashRow = darkPerRow[ry] / innerW >= 0.3 || (darkPerRow[ry] >= 55 && darkPerRow[ry] / innerW >= 0.16);
+    const isDashRow =
+      darkPerRow[ry] / innerW >= 0.25 ||
+      (segPerRow[ry] >= 4 && spanPerRow[ry] >= Math.max(30, innerW * 0.22)) ||
+      (darkPerRow[ry] >= 30 && spanPerRow[ry] >= innerW * 0.24);
     if (isDashRow) {
       const bandStart = ry;
       while (ry < innerH && darkPerRow[ry] > 4) ry += 1;
@@ -235,22 +258,22 @@ export function splitCellByDashedDividers(
       const bandHeight = bandEnd - bandStart + 1;
 
       if (bandHeight <= 6) {
-        // Check whitespace gap above and below (at least 3 rows with very little ink)
+        // Check whitespace gap above and below (at least 4 quiet rows with very little ink)
         let quietAbove = true;
-        for (let k = 1; k <= 3; k += 1) {
+        for (let k = 1; k <= 4; k += 1) {
           if (bandStart - k >= 0 && darkPerRow[bandStart - k] > 4) {
             quietAbove = false;
             break;
           }
         }
         let quietBelow = true;
-        for (let k = 1; k <= 3; k += 1) {
+        for (let k = 1; k <= 4; k += 1) {
           if (bandEnd + k < innerH && darkPerRow[bandEnd + k] > 4) {
             quietBelow = false;
             break;
           }
         }
-        if (quietAbove && quietBelow && bandStart > 12 && innerH - bandEnd > 12) {
+        if (quietAbove && quietBelow && bandStart > 10 && innerH - bandEnd > 10) {
           dividerCenters.push(sy + Math.round((bandStart + bandEnd) / 2));
         }
       }
@@ -324,23 +347,69 @@ export function parsePeriodLabel(text: string, rowIndex: number): { start: numbe
   return { start: s, end: s + 1 };
 }
 
-/** Backup text splitter if a dashed divider survived inside OCR output */
+/** Backup text splitter if a dashed divider survived inside OCR output, or when Tesseract dropped dashes between 2+ courses. */
 export function splitBlockTextByDashes(text: string): string[] {
   const lines = text.replace(/\r/g, '').split('\n');
-  const blocks: string[] = [];
+  const dashChunks: string[][] = [];
   let buf: string[] = [];
   for (const line of lines) {
     if (DASH_LINE_RE.test(line.trim())) {
       if (buf.length > 0) {
-        blocks.push(buf.join('\n'));
+        dashChunks.push(buf);
         buf = [];
       }
     } else if (line.trim()) {
       buf.push(line.trim());
     }
   }
-  if (buf.length > 0) blocks.push(buf.join('\n'));
-  return blocks;
+  if (buf.length > 0) dashChunks.push(buf);
+
+  // Further split any chunk that contains 2+ explicit week lines (handles cases where OCR drops thin dashed dividers)
+  const finalBlocks: string[] = [];
+  for (const chunk of dashChunks) {
+    const weekIndices: number[] = [];
+    for (let i = 0; i < chunk.length; i += 1) {
+      const compact = chunk[i].replace(/\s+/g, '');
+      if (EXPLICIT_WEEK_RE.test(compact) && parseWeekRanges(compact)) {
+        weekIndices.push(i);
+      }
+    }
+    if (weekIndices.length <= 1) {
+      finalBlocks.push(chunk.join('\n'));
+      continue;
+    }
+
+    let start = 0;
+    for (let k = 0; k < weekIndices.length - 1; k += 1) {
+      const wCur = weekIndices[k];
+      const wNext = weekIndices[k + 1];
+      // Trailing metadata immediately after wCur (e.g. "B座517", optional post-week teacher) belongs to current course
+      let splitAt = wCur + 1;
+      while (splitAt < wNext) {
+        const candidate = chunk[splitAt];
+        if (isLocationLine(candidate)) {
+          splitAt += 1;
+          continue;
+        }
+        // Only absorb a teacher line after wCur if current course had no teacher before wCur AND there is still a title before wNext
+        const hadTeacherBefore = chunk.slice(start, wCur).some((l) => isTeacherLine(l));
+        if (!hadTeacherBefore && isTeacherLine(candidate) && splitAt + 1 < wNext) {
+          splitAt += 1;
+          continue;
+        }
+        break;
+      }
+      if (splitAt > start) {
+        finalBlocks.push(chunk.slice(start, splitAt).join('\n'));
+        start = splitAt;
+      }
+    }
+    if (start < chunk.length) {
+      finalBlocks.push(chunk.slice(start).join('\n'));
+    }
+  }
+
+  return finalBlocks;
 }
 
 /** Removes OCR-inserted spaces strictly between CJK characters while keeping English/numbers spaced properly */
@@ -362,11 +431,13 @@ function cleanLocationText(raw: string): string {
  *   贺福利[副教授]
  *   3-12(周)
  *   C座311
+ * When `weekday` or `periodRange` is omitted (e.g. cropped single-cell screenshot),
+ * still extracts title, teacher, activeWeeks, and location cleanly.
  */
 export function parseCourseCellBlock(
   rawBlockText: string,
-  weekday: number,
-  periodRange: { start: number; end: number },
+  weekday: number | undefined,
+  periodRange: { start: number; end: number } | undefined,
   periodSlots: PeriodSlot[]
 ): ImportDraftItem | null {
   const lines = rawBlockText
@@ -477,7 +548,7 @@ export function parseCourseCellBlock(
 
   const teacher = [...new Set(teacherParts.flatMap((p) => p.split(',').filter(Boolean)))].join(',') || undefined;
   const location = [...new Set(locationParts.filter(Boolean))].join(',') || undefined;
-  const resolvedTime = resolvePeriodTime(periodRange, periodSlots);
+  const resolvedTime = periodRange ? resolvePeriodTime(periodRange, periodSlots) : null;
 
   return {
     id: makeId('dr'),
@@ -489,15 +560,32 @@ export function parseCourseCellBlock(
     startTime: resolvedTime?.startTime,
     endTime: resolvedTime?.endTime,
     location,
-    repeatDays: [weekday],
+    repeatDays: weekday !== undefined ? [weekday] : undefined,
     activeWeeks,
     teacher,
-    periodRange: { start: periodRange.start, end: periodRange.end },
+    periodRange: periodRange ? { start: periodRange.start, end: periodRange.end } : undefined,
     tag: '课程',
     isDuplicate: false,
     conflictAction: 'add',
     source: 'ocr',
   };
+}
+
+/**
+ * Parses multi-line university course card text (e.g. from a cropped single-cell screenshot
+ * or pasted cell text containing dashed dividers / week lines) into structured drafts.
+ */
+export function parseMultiCourseCardText(
+  rawText: string,
+  periodSlots: PeriodSlot[]
+): ImportDraftItem[] {
+  const blocks = splitBlockTextByDashes(rawText);
+  const drafts: ImportDraftItem[] = [];
+  for (const block of blocks) {
+    const draft = parseCourseCellBlock(block, undefined, undefined, periodSlots);
+    if (draft) drafts.push(draft);
+  }
+  return drafts;
 }
 
 /** Extracts grayscale values from an HTMLCanvasElement */
@@ -748,6 +836,76 @@ export async function recognizeTimetableGridFromCanvas(
         cols: dayCols.length,
         cellsRead: jobs.length,
       },
+    };
+  } finally {
+    await worker.terminate().catch(() => {});
+  }
+}
+
+/**
+ * Fallback OCR for cropped single-cell / partial timetable screenshots (no full table border grid).
+ * Detects horizontal dashed dividers inside the cropped cell, upscales each course block cleanly,
+ * runs Tesseract with a single reused worker, and parses structured course cards (title, teacher,
+ * activeWeeks, location). Returns empty drafts if the image does not contain structured course cards.
+ */
+export async function recognizeSingleCellCourseCardsFromCanvas(
+  srcCanvas: HTMLCanvasElement,
+  periodSlots: PeriodSlot[],
+  onProgress?: (status: string, progress: number) => void
+): Promise<{ drafts: ImportDraftItem[]; rawText: string }> {
+  const gray = canvasToGray(srcCanvas);
+  const w = srcCanvas.width;
+  const h = srcCanvas.height;
+  const subSpans = splitCellByDashedDividers(gray, w, 0, 0, w, h).filter((sp) =>
+    cellHasContent(gray, w, h, 0, sp.start, w, sp.end)
+  );
+  const spans = subSpans.length > 0 ? subSpans : [{ start: 0, end: h }];
+
+  onProgress?.(
+    spans.length > 1 ? `检测到 ${spans.length} 段课程卡片，正在加载 OCR 引擎...` : '正在加载中英文字库...',
+    18
+  );
+
+  const Tesseract = await import('tesseract.js');
+  const worker = await Tesseract.createWorker('chi_sim+eng');
+
+  try {
+    const rawBlocks: string[] = [];
+    const drafts: ImportDraftItem[] = [];
+
+    for (let i = 0; i < spans.length; i += 1) {
+      const sp = spans[i];
+      const scale = w < 600 ? 2.5 : 2;
+      const url = cropRegionToDataUrl(srcCanvas, gray, 0, sp.start, w, sp.end, 2, scale);
+      onProgress?.(
+        `正在识别第 ${i + 1}/${spans.length} 段课程...`,
+        Math.min(95, Math.round(25 + ((i + 1) / spans.length) * 70))
+      );
+      const res = await worker.recognize(url);
+      const text = (res.data.text || '').trim();
+      if (!text) continue;
+      rawBlocks.push(text);
+
+      // Parse as structured course card only when it carries timetable cues (week line, teacher, or location)
+      const subBlocks = splitBlockTextByDashes(text);
+      for (const sb of subBlocks) {
+        const lines = sb.split('\n').map((l) => l.trim()).filter(Boolean);
+        const hasCardCue = lines.some(
+          (l) =>
+            (EXPLICIT_WEEK_RE.test(l.replace(/\s+/g, '')) && Boolean(parseWeekRanges(l))) ||
+            isTeacherLine(l) ||
+            isLocationLine(l)
+        );
+        if (hasCardCue) {
+          const parsed = parseCourseCellBlock(sb, undefined, undefined, periodSlots);
+          if (parsed) drafts.push(parsed);
+        }
+      }
+    }
+
+    return {
+      drafts,
+      rawText: rawBlocks.join('\n---------------------\n'),
     };
   } finally {
     await worker.terminate().catch(() => {});

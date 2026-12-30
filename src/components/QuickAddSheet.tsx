@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { X } from 'lucide-react';
+import { AlertTriangle, X } from 'lucide-react';
 import { DIFFICULTY_META } from '../domain/balance';
 import { STAT_META } from '../domain/catalogs';
 import { toLocalDateKey, WEEKDAY_SHORT_ZH } from '../domain/dates';
+import { findConflictsForCandidate } from '../domain/scheduleAudit';
 import type { Difficulty, PaletteId, QuestKind, StatKey } from '../domain/types';
 import { PALETTES } from '../registries/themeRegistry';
 import { useGameStore } from '../state/useGameStore';
@@ -19,6 +20,7 @@ const DIFF_KEYS: Difficulty[] = ['D', 'C', 'B', 'A', 'S'];
 
 export function QuickAddSheet({ open, presetTime, defaultDate, onClose }: QuickAddSheetProps) {
   const addQuest = useGameStore((s) => s.addQuest);
+  const existingQuests = useGameStore((s) => s.save.quests);
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState<QuestKind>(presetTime ? 'daily' : 'side');
   const [difficulty, setDifficulty] = useState<Difficulty>('C');
@@ -32,6 +34,20 @@ export function QuickAddSheet({ open, presetTime, defaultDate, onClose }: QuickA
   const [subtaskText, setSubtaskText] = useState('');
 
   if (!open) return null;
+
+  const liveConflicts = startTime
+    ? findConflictsForCandidate(
+        {
+          title: title || '新日程',
+          kind,
+          dueDate: kind === 'daily' ? undefined : dueDate || undefined,
+          startTime,
+          endTime: endTime || undefined,
+          repeatDays: kind === 'daily' ? repeatDays : undefined,
+        },
+        existingQuests
+      )
+    : [];
 
   const toggleDay = (d: number) => {
     setRepeatDays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d]));
@@ -281,6 +297,26 @@ export function QuickAddSheet({ open, presetTime, defaultDate, onClose }: QuickA
                 className="w-full px-3 py-2 rounded-xl border text-xs"
                 style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text)' }}
               />
+            </div>
+          )}
+
+          {liveConflicts.length > 0 && (
+            <div
+              className="flex items-start gap-2 p-2.5 rounded-xl border text-[11px] leading-snug"
+              style={{
+                background: 'rgba(239, 68, 68, 0.08)',
+                borderColor: 'rgba(239, 68, 68, 0.35)',
+                color: '#dc2626',
+              }}
+            >
+              <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+              <div>
+                <div className="font-bold">时间冲突提醒</div>
+                <div>
+                  与「{liveConflicts.slice(0, 2).map((c) => `${c.quest.title} (${c.dayLabel} ${c.timeLabel})`).join('、')}」
+                  {liveConflicts.length > 2 ? ` 等 ${liveConflicts.length} 项` : ''}时间重叠
+                </div>
+              </div>
             </div>
           )}
 

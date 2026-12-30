@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   CalendarDays,
   Camera,
   Check,
   ChevronDown,
   ChevronUp,
   CloudDownload,
+  CopyCheck,
   FileUp,
   Globe,
   ImagePlus,
@@ -35,7 +37,15 @@ import {
   parseEduScriptResult,
 } from '../domain/eduImport';
 import { markDuplicates, parseFreeTextToDrafts } from '../domain/importer';
-import { recognizeTimetableGridFromCanvas } from '../domain/timetableGrid';
+import {
+  deduplicateImportDrafts,
+  detectDraftTimeConflicts,
+} from '../domain/scheduleAudit';
+import {
+  parseMultiCourseCardText,
+  recognizeSingleCellCourseCardsFromCanvas,
+  recognizeTimetableGridFromCanvas,
+} from '../domain/timetableGrid';
 import type { Difficulty, ImportDraftItem, StatKey } from '../domain/types';
 import {
   getAllEduAdapters,
@@ -345,28 +355,53 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
         return;
       }
 
-      // 2. Fallback to full-image OCR for non-grid screenshots/notes
-      setOcrStatus('未检测到标准表格边框，切换为自由文本识别...');
-      setOcrProgress(20);
-      const processedUrl = canvasToHighContrastUrl(canvas);
-      const Tesseract = await import('tesseract.js');
-      const result = await Tesseract.recognize(processedUrl, 'chi_sim+eng', {
-        logger: (m) => {
-          if (typeof m.progress === 'number') {
-            setOcrProgress(Math.round(20 + m.progress * 78));
-          }
-          if (m.status) {
-            const label =
-              m.status === 'recognizing text'
-                ? '正在识别照片文字...'
-                : m.status === 'loading language traineddata'
-                  ? '正在加载中英文字库...'
-                  : '正在准备识别引擎...';
-            setOcrStatus(label);
-          }
-        },
-      });
-      const text = result.data.text || '';
+      // 2. Try single-cell / cropped multi-course card OCR (splits on thin dashed dividers & upscales cleanly)
+      setOcrStatus('未检测到完整表格边框，正在按课程卡片模式识别...');
+      setOcrProgress(16);
+      const cardResult = await recognizeSingleCellCourseCardsFromCanvas(
+        canvas,
+        academic.periodSlots,
+        (status, progress) => {
+          setOcrStatus(status);
+          setOcrProgress(progress);
+        }
+      );
+
+      if (cardResult.drafts.length > 0) {
+        setRawText(cardResult.rawText);
+        applyParsed(cardResult.drafts);
+        showToast(
+          `课程卡片识别完成（共 ${cardResult.drafts.length} 门）`,
+          '可在预览中补充星期与节次后安全合并',
+          'loot'
+        );
+        return;
+      }
+
+      // 3. Fallback to full-image OCR for free-text notes/screenshots
+      setOcrStatus('切换为自由文本识别...');
+      setOcrProgress(25);
+      const text = cardResult.rawText || (await (async () => {
+        const processedUrl = canvasToHighContrastUrl(canvas);
+        const Tesseract = await import('tesseract.js');
+        const result = await Tesseract.recognize(processedUrl, 'chi_sim+eng', {
+          logger: (m) => {
+            if (typeof m.progress === 'number') {
+              setOcrProgress(Math.round(25 + m.progress * 73));
+            }
+            if (m.status) {
+              const label =
+                m.status === 'recognizing text'
+                  ? '正在识别照片文字...'
+                  : m.status === 'loading language traineddata'
+                    ? '正在加载中英文字库...'
+                    : '正在准备识别引擎...';
+              setOcrStatus(label);
+            }
+          },
+        });
+        return result.data.text || '';
+      })());
       setRawText(text);
       const parsed = parseFreeTextToDrafts(text, todayKey, 'ocr');
       applyParsed(parsed);
@@ -441,7 +476,19 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
   ).length;
   const skipCount = drafts.length - addCount - updateCount;
   const matchedCount = drafts.filter((d) => Boolean(d.matchedQuestId)).length;
+  const exactDuplicateCount = drafts.filter((d) => d.isDuplicate && d.matchType === 'exact').length;
+  const draftConflicts = detectDraftTimeConflicts(drafts, quests);
   const actionTotal = addCount + updateCount;
+
+  const handleOneClickDeduplicate = () => {
+    const res = deduplicateImportDrafts(drafts);
+    if (res.removedCount === 0) {
+      showToast('没有可清理的完全重复项', undefined, 'info');
+      return;
+    }
+    setDrafts(markDuplicates(res.drafts, quests));
+    showToast(`已一键去重 ${res.removedCount} 条重复项目`, '保留了所有不重复及差异项目', 'loot');
+  };
 
   const handleConfirmImport = () => {
     const res = importDrafts(drafts);
@@ -950,7 +997,15 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
               />
               <button
                 type="button"
-                onClick={() => applyParsed(parseFreeTextToDrafts(rawText, todayKey, photoFile ? 'ocr' : 'text'))}
+                onClick={() => {
+                  const hasCourseCardCues =
+                    /(?:第?[\d,\-–—～~]+\s*[（(]?(?:单|双)?周[)）]?)/.test(rawText) &&
+                    !/\d{1,2}[:：]\d{2}/.test(rawText);
+                  const parsed = hasCourseCardCues
+                    ? parseMultiCourseCardText(rawText, academic.periodSlots)
+                    : parseFreeTextToDrafts(rawText, todayKey, photoFile ? 'ocr' : 'text');
+                  applyParsed(parsed);
+                }}
                 className="btn-soft w-full py-2 text-xs font-bold"
               >
                 智能解析成预览清单
@@ -998,11 +1053,38 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                 </div>
               </div>
 
+              {draftConflicts.size > 0 && (
+                <div
+                  className="flex items-start gap-2 p-2 rounded-xl border text-[10px] leading-relaxed"
+                  style={{
+                    background: 'rgba(239, 68, 68, 0.08)',
+                    borderColor: 'rgba(239, 68, 68, 0.35)',
+                    color: '#dc2626',
+                  }}
+                >
+                  <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+                  <div>
+                    <strong>时间冲突提醒</strong>：预览中有 <strong>{draftConflicts.size}</strong> 条待导入项目与已有课程或本批其他课程时间重叠，请留意下方标红提示。
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-between text-xs flex-wrap gap-1.5">
                 <span className="font-bold">
                   预览（新增 {addCount} · 更新 {updateCount} · 跳过 {skipCount}）
                 </span>
-                <div className="flex items-center gap-2 text-[10px] font-semibold">
+                <div className="flex items-center gap-2 text-[10px] font-semibold flex-wrap">
+                  {exactDuplicateCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleOneClickDeduplicate}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-bold"
+                      style={{ background: '#f59e0b', color: '#fff' }}
+                    >
+                      <CopyCheck size={11} />
+                      一键去重 ({exactDuplicateCount})
+                    </button>
+                  )}
                   {matchedCount > 0 && (
                     <>
                       <button
@@ -1056,13 +1138,19 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
               {drafts.map((d) => {
                 const action = d.conflictAction ?? (d.matchedQuestId ? 'skip' : 'add');
                 const isActive = d.selected && action !== 'skip';
+                const timeConflicts = draftConflicts.get(d.id) || [];
+                const hasTimeConflict = timeConflicts.length > 0;
                 return (
                   <div
                     key={d.id}
                     className="p-2.5 rounded-xl border space-y-1.5"
                     style={{
-                      background: 'var(--bg)',
-                      borderColor: isActive ? 'var(--accent)' : 'var(--border)',
+                      background: hasTimeConflict ? 'rgba(239, 68, 68, 0.04)' : 'var(--bg)',
+                      borderColor: hasTimeConflict
+                        ? 'rgba(239, 68, 68, 0.55)'
+                        : isActive
+                          ? 'var(--accent)'
+                          : 'var(--border)',
                       opacity: isActive ? 1 : 0.68,
                     }}
                   >
@@ -1092,7 +1180,12 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                         className="flex-1 min-w-0 text-xs font-bold bg-transparent outline-none"
                         style={{ color: 'var(--text)' }}
                       />
-                      {d.matchedQuestId && (
+                      {hasTimeConflict && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded shrink-0 bg-red-500/15 text-red-600 font-bold">
+                          时间冲突
+                        </span>
+                      )}
+                      {d.isDuplicate && (
                         <span
                           className={`text-[9px] px-1.5 py-0.5 rounded shrink-0 ${
                             d.matchType === 'exact'
@@ -1100,10 +1193,30 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                               : 'bg-sky-500/15 text-sky-600'
                           }`}
                         >
-                          {d.matchType === 'exact' ? '疑似重复' : '匹配原课程'}
+                          {d.matchedQuestId
+                            ? d.matchType === 'exact'
+                              ? '疑似重复'
+                              : '匹配原课程'
+                            : '本批重复'}
                         </span>
                       )}
                     </div>
+
+                    {hasTimeConflict && (
+                      <div className="pl-7 text-[10px] text-red-600 leading-snug">
+                        ⚠️ 与{timeConflicts
+                          .slice(0, 2)
+                          .map((c) => `「${c.withTitle}」(${c.dayLabel} ${c.timeLabel})`)
+                          .join('、')}
+                        {timeConflicts.length > 2 ? ` 等 ${timeConflicts.length} 项` : ''}时间重叠
+                      </div>
+                    )}
+
+                    {d.isDuplicate && !d.matchedQuestId && d.existingSummary && (
+                      <div className="pl-7 text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                        {d.existingSummary}（已自动取消勾选，可点上方「一键去重」清理）
+                      </div>
+                    )}
 
                     {d.matchedQuestId && (
                       <div className="pl-7 space-y-1">
@@ -1137,19 +1250,56 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
                     )}
 
                     <div className="flex items-center flex-wrap gap-1.5 pl-7 text-[10px]">
-                      {d.repeatDays && d.repeatDays.length > 0 && (
+                      {d.repeatDays && d.repeatDays.length > 0 ? (
                         <span className="px-1.5 py-0.5 rounded" style={{ background: 'var(--bg-subtle)' }}>
                           周{d.repeatDays.map((w) => WEEKDAY_SHORT_ZH[w]).join('/')}
                         </span>
-                      )}
-                      {d.periodRange && (
+                      ) : d.kind === 'daily' ? (
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value === '') return;
+                            updateDraft(d.id, { repeatDays: [Number(e.target.value)] });
+                          }}
+                          className="px-1 py-0.5 rounded border text-[10px]"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+                        >
+                          <option value="">补选星期</option>
+                          {[1, 2, 3, 4, 5, 6, 0].map((wd) => (
+                            <option key={wd} value={wd}>周{WEEKDAY_SHORT_ZH[wd]}</option>
+                          ))}
+                        </select>
+                      ) : null}
+                      {d.periodRange ? (
                         <span
                           className="px-1.5 py-0.5 rounded font-semibold"
                           style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
                         >
                           {formatPeriodRange(d.periodRange)}
                         </span>
-                      )}
+                      ) : d.kind === 'daily' && !d.startTime ? (
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            const slot = academic.periodSlots.find((s) => s.id === e.target.value);
+                            if (!slot) return;
+                            updateDraft(d.id, {
+                              periodRange: { start: slot.startPeriod, end: slot.endPeriod },
+                              startTime: slot.startTime,
+                              endTime: slot.endTime,
+                            });
+                          }}
+                          className="px-1 py-0.5 rounded border text-[10px]"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+                        >
+                          <option value="">补选节次</option>
+                          {academic.periodSlots.map((slot) => (
+                            <option key={slot.id} value={slot.id}>
+                              {slot.label} ({slot.startTime}–{slot.endTime})
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
                       {d.startTime && (
                         <span className="px-1.5 py-0.5 rounded tabular-nums" style={{ background: 'var(--bg-subtle)' }}>
                           {d.startTime}{d.endTime ? `–${d.endTime}` : ''}

@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.4.0] - 2026-12-30
+### Added
+- **课表导入检测去重与一键去重**：
+  - 新增 `src/domain/scheduleAudit.ts` 调度审计引擎：`findDuplicateQuestGroups`、`deduplicateQuests`、`deduplicateImportDrafts`。
+  - 导入预览 `markDuplicates` 升级为同时检测「与已有课表重复」及「本批导入内部同时间重复」；预览顶部提供 **「一键去重」** 按钮，一键移除所有同时间完全重复条目（仍保留不同周次段如 `1-8周` 与 `11-18周` 为独立排课）。
+  - 首页日程（`HomeSchedulePage`）新增已存课表重复项检测与 **「一键去重」** 入口（`useGameStore.deduplicateSavedQuests`），合并时自动保留连胜最高、完成状态与子任务最完整的记录并补齐缺失教室/教师/备注信息，不销毁用户进度。
+- **全链路时间冲突提醒**：
+  - 导入预览（`QuickImportModal`）实时检测待导入项目与已有课表或本批其他课程的时间重叠（考虑星期、日期及 `activeWeeks` 周次重叠），顶部提示冲突数量并在卡片上标红展示具体冲突课程与时段。
+  - 当日时间轴（`DayTimelineView`）与当周课表（`WeekScheduleView`）新增时间冲突提示条与「冲突」标记；当日时间轴重叠卡片支持自动并排分列展示（`layoutDayTimelineColumns`），避免互相遮挡。
+  - 手动新增任务/日程弹窗（`QuickAddSheet`）新增实时时间冲突检测提醒（`findConflictsForCandidate`）。
+
+### Improved
+- **优化多门课虚线单元格与局部截图识别**：
+  - 优化 `timetableGrid.ts` 的 `splitCellByDashedDividers`：放宽抗锯齿浅灰阈值（`< 222`）并结合虚线段数（`>= 4` 段）与横向跨度检测，精准切分宽列多教师单元格中居中的 1px 细虚线（如 `自动化专业导论` 与 `人工智能基础及应用`）。
+  - 增强 `splitBlockTextByDashes`：即使 Tesseract 漏识虚线，也能依据多个周次行（如 `1-8(周)` 与 `11-18(周)`）自动拆分为独立课程块。
+  - 新增 `recognizeSingleCellCourseCardsFromCanvas` 与 `parseMultiCourseCardText`：上传单格/局部课表截图（无完整外框）时自动按虚线分块并 2.5 倍放大识别，解析完整课程名、教师、周次与教室，并在预览卡片支持快捷补选星期与节次；同步修复自由文本模式把独立周次行误认成任务的问题。
+- **测试与版本号同步**：新增 `tests/scheduleAudit.test.ts` 并补充宽列虚线多课单元格回归用例；`package.json` 与 `SettingsModal.tsx` 更新为 `1.4.0`，`android/app/build.gradle` 递增为 `versionCode 10` / `versionName "1.4.0"`（保持 `applicationId`、`STORAGE_KEY` 与签名证书不变，覆盖安装不丢存档）。
+
 ## [1.3.4] - 2026-12-30
 ### Fixed
 - **修复课表识别将教室/地点单独识别成课程的问题**：

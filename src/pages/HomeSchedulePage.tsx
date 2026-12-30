@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   Check,
   Coins,
+  CopyCheck,
   ExternalLink,
   Flame,
   Heart,
@@ -21,6 +22,7 @@ import { BOSS_CATALOG } from '../domain/catalogs';
 import { addDays, formatDayHeader, toLocalDateKey } from '../domain/dates';
 import { getDailyQuote } from '../domain/persona';
 import { getUnscheduledTodayQuests, isQuestCompletedOnDate } from '../domain/quests';
+import { findDuplicateQuestGroups } from '../domain/scheduleAudit';
 import type { HomeWidgetId, Quest } from '../domain/types';
 import { useGameStore } from '../state/useGameStore';
 import { openInAppBrowser } from '../utils/native';
@@ -39,6 +41,7 @@ export function HomeSchedulePage({
   const save = useGameStore((s) => s.save);
   const completeQuest = useGameStore((s) => s.completeQuest);
   const uncompleteQuest = useGameStore((s) => s.uncompleteQuest);
+  const deduplicateSavedQuests = useGameStore((s) => s.deduplicateSavedQuests);
   const startFocus = useGameStore((s) => s.startFocus);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
 
@@ -91,6 +94,8 @@ export function HomeSchedulePage({
   const bossPct = Math.min(100, Math.round((save.weeklyBoss.hp / save.weeklyBoss.maxHp) * 100));
   const primaryPortal = p.portalLinks[0] || { id: 'ag', label: 'Google Antigravity', url: 'https://antigravity.google' };
   const unscheduled = getUnscheduledTodayQuests(save.quests, todayKey, p.academic);
+  const duplicateGroups = findDuplicateQuestGroups(save.quests);
+  const removableDuplicateCount = duplicateGroups.reduce((sum, g) => sum + g.removeIds.length, 0);
   const activeWeekBadge = formatTermWeekBadge(
     subView === 'day' ? activeDate : weekAnchorDate,
     p.academic
@@ -404,6 +409,32 @@ export function HomeSchedulePage({
           当周时间安排
         </button>
       </div>
+
+      {/* Saved duplicate courses/tasks one-click dedup bar */}
+      {removableDuplicateCount > 0 && (
+        <div
+          className="card-surface px-3 py-2 flex items-center justify-between gap-2 text-xs"
+          style={{
+            background: 'color-mix(in srgb, #f59e0b 10%, var(--bg-elevated))',
+            borderColor: 'rgba(245, 158, 11, 0.4)',
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CopyCheck size={15} className="shrink-0 text-amber-600" />
+            <span className="truncate font-medium">
+              检测到 <strong>{removableDuplicateCount}</strong> 条同时间重复项目
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => deduplicateSavedQuests()}
+            className="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0"
+            style={{ background: '#f59e0b', color: '#fff' }}
+          >
+            一键去重
+          </button>
+        </div>
+      )}
 
       {/* Main swipeable area: ONLY Day <-> Week */}
       {subView === 'day' ? (

@@ -15,6 +15,7 @@ import {
   detectTableGridFromGray,
   inferWeekdayColumns,
   parseCourseCellBlock,
+  parseMultiCourseCardText,
   parsePeriodLabel,
   parseWeekdayHeader,
   splitBlockTextByDashes,
@@ -317,5 +318,66 @@ describe('grid-based university timetable parser', () => {
     const autoBldg = parseCourseCellBlock('建筑楼宇自动化\n王教授\n1-12(周)\nA座201', 2, { start: 5, end: 6 }, slots)!;
     expect(autoBldg.title).toBe('建筑楼宇自动化');
     expect(autoBldg.location).toBe('A座201');
+  });
+
+  it('recognizes wide multi-teacher dashed cell (自动化专业导论 + 人工智能基础及应用) even when dashes are faint or dropped by OCR', () => {
+    // 1. Visual splitter handles wide 418x280 cell with faint 1px centered 21-segment dashed divider at y=143
+    const w = 418;
+    const h = 280;
+    const gray = new Uint8ClampedArray(w * h).fill(255);
+    // Simulate upper course text lines (14px-tall glyph bands like real timetable screenshots)
+    for (const lineTop of [18, 46, 76, 105]) {
+      for (let y = lineTop; y < lineTop + 14; y += 1) {
+        for (let x = 20; x < 395; x += 6) gray[y * w + x] = 80;
+      }
+    }
+    // Simulate 1px faint anti-aliased centered dashed divider (x=136..296, gray=200, 21 segments)
+    for (let s = 0; s < 21; s += 1) {
+      const sx = 136 + s * 8;
+      for (let dx = 0; dx < 5; dx += 1) {
+        gray[143 * w + sx + dx] = 200;
+      }
+    }
+    // Simulate lower course text lines (14px-tall glyph bands)
+    for (const lineTop of [166, 196, 224, 252]) {
+      for (let y = lineTop; y < lineTop + 14; y += 1) {
+        for (let x = 130; x < 290; x += 6) gray[y * w + x] = 80;
+      }
+    }
+
+    const spans = splitCellByDashedDividers(gray, w, 0, 0, w, h);
+    expect(spans).toHaveLength(2);
+    expect(spans[0].end).toBeLessThan(143);
+    expect(spans[1].start).toBeGreaterThan(143);
+
+    // 2. Text splitter handles BOTH when dashed line survives AND when Tesseract drops the dashes completely
+    const textWithoutDashes = [
+      '自动化专业导论',
+      '王晓丽[教授],董密[教授],蒋朝辉[教授],王击[副教授]',
+      '1-8(周)',
+      'B座517',
+      '人工智能基础及应用',
+      '陈白帆[副教授]',
+      '11-18(周)',
+      'B座108',
+    ].join('\n');
+
+    const splitBlocks = splitBlockTextByDashes(textWithoutDashes);
+    expect(splitBlocks).toHaveLength(2);
+
+    const drafts = parseMultiCourseCardText(textWithoutDashes, slots);
+    expect(drafts).toHaveLength(2);
+    expect(drafts[0]).toMatchObject({
+      title: '自动化专业导论',
+      teacher: '王晓丽,董密,蒋朝辉,王击',
+      activeWeeks: [1, 2, 3, 4, 5, 6, 7, 8],
+      location: 'B座517',
+    });
+    expect(drafts[1]).toMatchObject({
+      title: '人工智能基础及应用',
+      teacher: '陈白帆',
+      activeWeeks: [11, 12, 13, 14, 15, 16, 17, 18],
+      location: 'B座108',
+    });
   });
 });

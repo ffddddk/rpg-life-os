@@ -1,4 +1,4 @@
-import { Calendar, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import { AlertTriangle, Calendar, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
 import { formatActiveWeeks, formatTermWeekBadge } from '../domain/academic';
 import {
   formatMonthDay,
@@ -8,6 +8,7 @@ import {
   WEEKDAY_SHORT_ZH,
 } from '../domain/dates';
 import { getScheduledQuestsForDate, isQuestCompletedOnDate } from '../domain/quests';
+import { findDayTimeConflicts } from '../domain/scheduleAudit';
 import type { AcademicConfig, Quest, WeekStart } from '../domain/types';
 import { getPaletteColor } from '../registries/themeRegistry';
 
@@ -44,6 +45,9 @@ export function WeekScheduleView({
     (sum, dk) => sum + getScheduledQuestsForDate(quests, dk, true, academic).length,
     0
   );
+  const weekConflictDays = weekDates.filter(
+    (dk) => findDayTimeConflicts(getScheduledQuestsForDate(quests, dk, true, academic)).size > 0
+  ).length;
 
   return (
     <div className="space-y-3">
@@ -139,10 +143,21 @@ export function WeekScheduleView({
           <span className="text-[10px]" style={{ color: 'var(--text-muted)' }}>点日期列展开当日时间轴</span>
         </div>
 
+        {weekConflictDays > 0 && (
+          <div
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-medium"
+            style={{ background: 'rgba(239, 68, 68, 0.08)', color: '#dc2626' }}
+          >
+            <AlertTriangle size={13} className="shrink-0" />
+            <span>本周有 {weekConflictDays} 天存在时间冲突，请留意标红课程</span>
+          </div>
+        )}
+
         <div className="space-y-2">
           {weekDates.map((dk) => {
             const wd = getWeekday(dk);
             const items = getScheduledQuestsForDate(quests, dk, true, academic);
+            const dayConflicts = findDayTimeConflicts(items);
             const isToday = dk === todayKey;
 
             return (
@@ -177,20 +192,28 @@ export function WeekScheduleView({
                       {items.map((q) => {
                         const done = isQuestCompletedOnDate(q, dk);
                         const accent = getPaletteColor(q.color);
+                        const hasConflict = dayConflicts.has(q.id);
                         return (
                           <div
                             key={q.id}
                             className="flex items-center justify-between gap-2 px-2 py-1 rounded-lg text-[11px]"
                             style={{
-                              background: 'var(--bg-elevated)',
-                              borderLeft: `3px solid ${done ? 'var(--border)' : accent}`,
+                              background: hasConflict ? 'rgba(239, 68, 68, 0.08)' : 'var(--bg-elevated)',
+                              borderLeft: `3px solid ${done ? 'var(--border)' : hasConflict ? '#ef4444' : accent}`,
                               opacity: done ? 0.65 : 1,
                             }}
                           >
                             <div className="min-w-0 flex-1">
-                              <span className={`font-semibold truncate block ${done ? 'line-through' : ''}`}>
-                                {q.title}
-                              </span>
+                              <div className="flex items-center gap-1">
+                                <span className={`font-semibold truncate ${done ? 'line-through' : ''}`}>
+                                  {q.title}
+                                </span>
+                                {hasConflict && (
+                                  <span className="text-[9px] font-bold px-1 rounded shrink-0 bg-red-500/15 text-red-600">
+                                    时间冲突
+                                  </span>
+                                )}
+                              </div>
                               <div className="flex items-center flex-wrap gap-x-2 text-[9px]" style={{ color: 'var(--text-muted)' }}>
                                 {q.location && (
                                   <span className="inline-flex items-center gap-0.5">

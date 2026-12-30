@@ -1,4 +1,4 @@
-import { formatActiveWeeks, isLocationLine, isTeacherLine } from './academic';
+import { formatActiveWeeks, isLocationLine, isTeacherLine, parseWeekRanges } from './academic';
 import { addDays, pad2, toLocalDateKey, WEEKDAY_SHORT_ZH } from './dates';
 import { createQuest, makeId } from './quests';
 import type { Difficulty, ImportDraftItem, Quest, StatKey } from './types';
@@ -45,7 +45,11 @@ export function inferDifficulty(text: string, hasDurationMin = 0): Difficulty {
 }
 
 function normalizeTitle(t: string): string {
-  return t.replace(/\s+/g, '').toLowerCase();
+  return t
+    .replace(/[（]/g, '(')
+    .replace(/[）]/g, ')')
+    .replace(/\s+/g, '')
+    .toLowerCase();
 }
 
 function sortedDaysKey(days?: number[]): string {
@@ -103,6 +107,9 @@ export function markDuplicates(drafts: ImportDraftItem[], existing: Quest[]): Im
     byTitleMap.set(nt, list);
   }
 
+  // Track already-seen non-duplicate drafts in the same import batch to flag batch-internal duplicates
+  const seenInBatch: ImportDraftItem[] = [];
+
   return drafts.map((d) => {
     const nt = normalizeTitle(d.title);
     const ek = `${nt}|${d.startTime || ''}|${sortedDaysKey(d.repeatDays)}|${sortedWeeksKey(d.activeWeeks)}`;
@@ -116,6 +123,27 @@ export function markDuplicates(drafts: ImportDraftItem[], existing: Quest[]): Im
         conflictAction: 'skip',
         selected: false,
         existingSummary: formatExistingSummary(exactMatch),
+      };
+    }
+
+    const batchDup = seenInBatch.find((prev) => {
+      if (normalizeTitle(prev.title) !== nt) return false;
+      const timePrev = prev.startTime || (prev.periodRange ? `p${prev.periodRange.start}-${prev.periodRange.end}` : '');
+      const timeCur = d.startTime || (d.periodRange ? `p${d.periodRange.start}-${d.periodRange.end}` : '');
+      if (timePrev !== timeCur) return false;
+      if (sortedDaysKey(prev.repeatDays) !== sortedDaysKey(d.repeatDays)) return false;
+      if ((prev.dueDate || '') !== (d.dueDate || '')) return false;
+      return weeksOverlap(prev.activeWeeks, d.activeWeeks);
+    });
+    if (batchDup) {
+      return {
+        ...d,
+        isDuplicate: true,
+        matchedQuestId: undefined,
+        matchType: 'exact',
+        conflictAction: 'skip',
+        selected: false,
+        existingSummary: '与本次导入中的同时间条目重复',
       };
     }
 
@@ -139,6 +167,7 @@ export function markDuplicates(drafts: ImportDraftItem[], existing: Quest[]): Im
           overlapping.find((c) => d.startTime && c.startTime === d.startTime) ||
           overlapping[0];
         if (best) {
+          seenInBatch.push(d);
           return {
             ...d,
             isDuplicate: true,
@@ -152,6 +181,7 @@ export function markDuplicates(drafts: ImportDraftItem[], existing: Quest[]): Im
       }
     }
 
+    seenInBatch.push(d);
     return {
       ...d,
       isDuplicate: false,
@@ -298,9 +328,12 @@ export function parseFreeTextToDrafts(
   const drafts: ImportDraftItem[] = [];
 
   for (const rawLine of lines) {
-    // Skip pure header lines, standalone teacher lines, or standalone classroom lines
+    // Skip pure header lines, standalone week lines, standalone teacher lines, or standalone classroom lines
     if (/^(星期[一二三四五六日天]\s*){3,}$/.test(rawLine)) continue;
     if (/^(节次|时间|周[一二三四五六日天]|上午|下午|晚上|课表|课程表)$/.test(rawLine)) continue;
+    if (/^第?[\d,，、\-－–—～~至到lI|Oo]+\s*[（(]?(?:单|双)?\s*(?:周|用|同)[)）]?$/.test(rawLine.replace(/\s+/g, '')) && parseWeekRanges(rawLine)) {
+      continue;
+    }
     if (isTeacherLine(rawLine) || isLocationLine(rawLine)) continue;
 
     let working = rawLine;
