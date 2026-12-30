@@ -497,7 +497,7 @@ export function HomeSchedulePage({
           {renderWidget('unscheduledTodos')}
         </div>
       ) : (
-        <div className="animate-pop">
+        <div className="-mx-2.5 animate-pop">
           <WeekScheduleView
             todayKey={todayKey}
             weekAnchorDate={weekAnchorDate}
@@ -519,6 +519,11 @@ export function HomeSchedulePage({
               setActiveDate(dk);
               setSubView('day');
             }}
+            onComplete={completeQuest}
+            onUncomplete={uncompleteQuest}
+            onStartFocus={handleStartFocus}
+            onOpenImport={onOpenImport}
+            onOpenSettings={onOpenSettings}
           />
         </div>
       )}
