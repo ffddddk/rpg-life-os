@@ -232,12 +232,14 @@ export const DEFAULT_REWARDS: RewardItem[] = [
   { id: 'goal_gadget', title: '心仪数码/好物攒钱罐', costGold: 1000, savedGold: 0, icon: '🎁', category: 'goal', redeemedCount: 0 },
 ];
 
+export const ANTIGRAVITY_WEB_APP_URL = 'https://antigravity.google.com';
+
 export const DEFAULT_PORTAL_LINKS: PortalLink[] = [
   {
     id: 'portal_antigravity',
     label: 'Google Antigravity',
-    url: 'https://antigravity.google',
-    description: '一键直达 AI 智能体工作台',
+    url: ANTIGRAVITY_WEB_APP_URL,
+    description: '直达 Antigravity Web 应用工作台',
     isPrimary: true,
   },
 ];

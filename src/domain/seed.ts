@@ -59,7 +59,7 @@ export function createSeedSave(todayKey = toLocalDateKey()): SaveData {
   const bossDef = BOSS_CATALOG[0];
 
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     lastActiveDate: todayKey,
     createdAt: nowIso,
     hero: {

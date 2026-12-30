@@ -92,7 +92,7 @@ export function HomeSchedulePage({
   const xpPct = Math.min(100, Math.round((hero.xp / xpNeed) * 100));
   const bossDef = BOSS_CATALOG.find((b) => b.id === save.weeklyBoss.bossId) ?? BOSS_CATALOG[0];
   const bossPct = Math.min(100, Math.round((save.weeklyBoss.hp / save.weeklyBoss.maxHp) * 100));
-  const primaryPortal = p.portalLinks[0] || { id: 'ag', label: 'Google Antigravity', url: 'https://antigravity.google' };
+  const primaryPortal = p.portalLinks[0] || { id: 'ag', label: 'Google Antigravity', url: 'https://antigravity.google.com' };
   const unscheduled = getUnscheduledTodayQuests(save.quests, todayKey, p.academic);
   const duplicateGroups = findDuplicateQuestGroups(save.quests);
   const removableDuplicateCount = duplicateGroups.reduce((sum, g) => sum + g.removeIds.length, 0);

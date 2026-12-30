@@ -1,5 +1,5 @@
 import { DEFAULT_ACADEMIC_CONFIG, sanitizePeriodSlots } from './academic';
-import { DEFAULT_PORTAL_LINKS } from './catalogs';
+import { ANTIGRAVITY_WEB_APP_URL, DEFAULT_PORTAL_LINKS } from './catalogs';
 import { toLocalDateKey } from './dates';
 import { validateEduManifest } from './eduImport';
 import {
@@ -10,7 +10,23 @@ import {
 } from './seed';
 import type { HomeWidgetId, NavTabId, SaveData } from './types';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
+
+const LEGACY_ANTIGRAVITY_LANDING_RE = /^https?:\/\/(?:www\.)?antigravity\.google\/?$/i;
+
+/**
+ * Upgrades the legacy Antigravity marketing landing URL (`https://antigravity.google`)
+ * to the direct Antigravity Web App URL (`https://antigravity.google.com`),
+ * while leaving any custom subpaths (e.g. `/docs`) or other bookmarks untouched.
+ */
+export function upgradeAntigravityPortalUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return ANTIGRAVITY_WEB_APP_URL;
+  if (LEGACY_ANTIGRAVITY_LANDING_RE.test(trimmed)) {
+    return ANTIGRAVITY_WEB_APP_URL;
+  }
+  return trimmed;
+}
 
 function mergeUniqueOrder<T extends string>(candidate: unknown, defaults: T[]): T[] {
   const validSet = new Set<string>(defaults);
@@ -61,6 +77,11 @@ export function validateAndMigrateSave(raw: unknown, todayKey = toLocalDateKey()
     : [];
   if (!Array.isArray(prefs.portalLinks) || prefs.portalLinks.length === 0) {
     prefs.portalLinks = DEFAULT_PORTAL_LINKS.map((l) => ({ ...l }));
+  } else {
+    prefs.portalLinks = prefs.portalLinks.map((link) => ({
+      ...link,
+      url: upgradeAntigravityPortalUrl(link.url || ''),
+    }));
   }
   const rawAcademic = obj.preferences?.academic;
   prefs.academic = {

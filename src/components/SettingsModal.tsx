@@ -725,7 +725,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 <input
                   value={newUrl}
                   onChange={(e) => setNewUrl(e.target.value)}
-                  placeholder="网址（如 https://antigravity.google）"
+                  placeholder="网址（如 https://antigravity.google.com）"
                   className="w-full px-2.5 py-2 rounded-xl border"
                   style={{ background: 'var(--bg)', borderColor: 'var(--border)', color: 'var(--text)' }}
                 />
@@ -788,7 +788,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      const text = JSON.stringify({ version: '1.5.0', schema: save.schemaVersion, logs: save.diagnostics }, null, 2);
+                      const text = JSON.stringify({ version: '1.5.1', schema: save.schemaVersion, logs: save.diagnostics }, null, 2);
                       navigator.clipboard?.writeText(text).catch(() => {});
                       showToast('诊断日志已复制', undefined, 'info');
                     }}

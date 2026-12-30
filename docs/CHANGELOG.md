@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.5.1] - 2026-12-31
+### Fixed & Improved
+- **Antigravity 传送门直达 Web 应用（`https://antigravity.google.com`）**：
+  - 将默认传送门地址与 `normalizeUrl` 兜底地址从宣传落地页 `https://antigravity.google` 升级为官方 Web 应用直达地址 `https://antigravity.google.com`，点击后直接进入 Antigravity Web 工作台。
+  - 存档 `CURRENT_SCHEMA_VERSION` 递增至 `3`（`src/domain/migrations.ts`）：新增幂等无损迁移 `upgradeAntigravityPortalUrl`，老版本升级后自动将默认 `https://antigravity.google` 升级为 `https://antigravity.google.com`，同时完整保留自定义子路径、其他传送门书签及全部用户存档数据；补充 `tests/migrations.test.ts` v2 → v3 迁移回归测试。
+- **修复进入反重力后切后台再切回自动刷新/退回的问题**：
+  - 新增原生 Capacitor 插件 `PortalBrowserPlugin.java`（并在 `MainActivity.java` 注册、`android/app/build.gradle` 引入 `androidx.browser:browser:1.8.0`），直接由当前 `Activity` 启动 Chrome Custom Tabs，彻底绕开 `@capacitor/browser` 透明中转页 `BrowserControllerActivity`（`singleTask` + `onResume` 自动 `finish()`）导致的切后台返回被退回或重新加载问题。
+  - 优先选用已安装的 Chrome Custom Tabs（支持完整 Google 账号登录态与高稳定性会话保持），启用地址栏滚动自动隐藏与明暗主题同步，并在 `AndroidManifest.xml` 补充 `<queries>` 发现声明。
+  - 将 `MainActivity` 启动模式从 `singleTask` 调整为 `singleTop` 并启用 `android:alwaysRetainTaskState="true"`，无论从最近任务切换还是点击桌面图标切回，均保留 Antigravity 页面现场不清空栈、不刷新退回。
+- **版本号同步**：`package.json` 与 `SettingsModal.tsx` 更新为 `1.5.1`，`android/app/build.gradle` 递增为 `versionCode 12` / `versionName "1.5.1"`（保持 `applicationId`、`STORAGE_KEY` 与签名证书不变，真机覆盖安装不丢存档）。
+
 ## [1.5.0] - 2026-12-30
 ### Changed & Added
 - **全新网格化每周课表视图（WakeUp 课程表风格）**：

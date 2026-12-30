@@ -1,10 +1,18 @@
 import { App as CapApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { Share } from '@capacitor/share';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { ANTIGRAVITY_WEB_APP_URL } from '../domain/catalogs';
+import { upgradeAntigravityPortalUrl } from '../domain/migrations';
+
+interface PortalBrowserPlugin {
+  open(options: { url: string; toolbarColor?: string; isDark?: boolean }): Promise<void>;
+}
+
+const PortalBrowser = registerPlugin<PortalBrowserPlugin>('PortalBrowser');
 
 export const isNativeAndroid = () => Capacitor.isNativePlatform();
 
@@ -46,28 +54,44 @@ export async function syncStatusBar(mode: 'light' | 'dark', bgColor: string): Pr
 
 export function normalizeUrl(raw: string): string {
   const trimmed = raw.trim();
-  if (!trimmed) return 'https://antigravity.google';
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return `https://${trimmed}`;
+  if (!trimmed) return ANTIGRAVITY_WEB_APP_URL;
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  return upgradeAntigravityPortalUrl(withScheme);
 }
 
 /**
- * Opens Google Antigravity (or any portal bookmark) inside Android Chrome Custom Tabs
- * so the user stays in-app with full Google login support and one-tap close.
+ * Opens Google Antigravity Web App (or any portal bookmark) directly in Chrome Custom Tabs
+ * via our native PortalBrowser plugin (no translucent trampoline activity), keeping the
+ * web app session alive across background/foreground switches without refreshing or resetting.
  */
 export async function openInAppBrowser(url: string, toolbarColor?: string): Promise<void> {
   const safeUrl = normalizeUrl(url);
-  try {
-    if (isNativeAndroid()) {
+  if (isNativeAndroid()) {
+    const isDark =
+      typeof document !== 'undefined' && document.documentElement.dataset.mode === 'dark';
+    const resolvedColor = toolbarColor || (isDark ? '#161412' : '#f6f1e7');
+
+    try {
+      await PortalBrowser.open({
+        url: safeUrl,
+        toolbarColor: resolvedColor,
+        isDark,
+      });
+      return;
+    } catch {
+      // fall back to Capacitor Browser plugin if native plugin is unavailable
+    }
+
+    try {
       await Browser.open({
         url: safeUrl,
         presentationStyle: 'popover',
-        toolbarColor: toolbarColor || '#1f1b18',
+        toolbarColor: resolvedColor,
       });
       return;
+    } catch {
+      // fallback below
     }
-  } catch {
-    // fallback below
   }
   window.open(safeUrl, '_blank', 'noopener,noreferrer');
 }
