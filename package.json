@@ -1,7 +1,7 @@
 {
   "name": "rpg-life-os",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "LifeRPG 人生控制台 — Offline-first gamified schedule & RPG life tracker Android APK",
   "type": "module",
   "scripts": {

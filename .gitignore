@@ -5,6 +5,8 @@ node_modules/
 dist/
 dist-apk/*.apk
 dist-apk/*.idsig
+!dist-apk/LifeRPG-latest-debug.apk
+!dist-apk/LifeRPG-latest-release.apk
 coverage/
 
 # Android local build artifacts

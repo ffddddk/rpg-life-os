@@ -27,38 +27,40 @@
 4. **提交范围检查**
    - 提交前先运行 `git status` 检查变更，确保只暂存与本次更新相关的文件，不要把无关或尚未完成的改动混入本次版本提交。
 
-## 二、每次更新版本完成立刻推送至 Gitee 和 GitHub
+## 二、每次更新版本完成立刻连同 APK 一起推送至 Gitee 和 GitHub
 
 本项目已配置双远端仓库：
 
 - **Gitee**：`gitee` → `https://gitee.com/ffddddk/rpg-life-os.git`
 - **GitHub**：`origin` → `https://github.com/ffddddk/rpg-life-os.git`
 
-每次完成版本更新并提交后，必须**立刻同时推送到 Gitee 和 GitHub**（当前默认分支为 `master`）：
+标准发布顺序为：**更新代码与 4 处版本号/日志 → 自动打包 APK 并更新 `README.md` 下载信息 → 连同 `dist-apk/LifeRPG-latest-debug.apk` 一并提交 → 立刻同时推送到 Gitee 和 GitHub**（当前默认分支为 `master`）：
 
 ```powershell
 git push gitee master
 git push origin master
 ```
 
+- 每次提交必须包含最新构建的 `dist-apk/LifeRPG-latest-debug.apk`（若构建了正式包，一并包含 `dist-apk/LifeRPG-latest-release.apk`）与同步更新后的 `README.md`（版本号、`versionCode`、大小、APK SHA-256 与更新日期），保证用户在 Gitee 和 GitHub 首页即可一键直链下载最新安装包。
 - 如果本次版本同时创建了 Git tag，也必须一并推送到两个远端（`git push gitee <tag>` 与 `git push origin <tag>`）。
 - **禁止**在未获得用户明确同意的情况下使用 `--force` / `-f` 强制推送。
 - 如果任意一个远端推送失败（网络、认证或冲突），**不得静默跳过**，必须如实向用户汇报失败原因及具体错误信息，保留本地提交并等待处理。
-- 推送完成后，核对两个远端均已成功更新（如汇报最新 commit 与远端状态）。
+- 推送完成后，核对两个远端均已成功更新（汇报最新 commit、APK 文件状态与双端推送结果）。
 
-## 三、每次更新完后自动打包 APK 文件
+## 三、每次更新完后自动打包 APK 文件并同步下载入口
 
-每次完成版本更新并提交/推送后（或提交前确认可构建），必须**自动打包对应版本的 Android APK 文件**：
+每次完成版本更新（在提交/推送之前），必须**自动打包对应版本的 Android APK 文件**：
 
 ```powershell
 npm.cmd run apk:debug
 ```
 
-- 该命令调用 `scripts/build-apk.ps1 -Variant debug`，自动读取 `package.json` 的 `version`，依次执行 `typecheck` → `vite build` → `npx.cmd cap sync android` → Gradle `assembleDebug` → 签名校验，并归档为：
-  `dist-apk/LifeRPG-v<version>-debug.apk`
-- 若用户明确要求正式包，改用 `npm.cmd run apk:release`。
-- `dist-apk/*.apk` 与 `dist-apk/*.idsig` 已在 `.gitignore` 中忽略，**不要**将 APK 二进制提交至 Git 仓库。
-- **失败处理与汇报**：若构建环境缺失或 Gradle 编译失败，**不得静默跳过**，必须如实汇报具体报错原因；打包成功后需向用户汇报 APK 归档路径、文件大小及签名校验结果。
+- 该命令调用 `scripts/build-apk.ps1 -Variant debug`，自动读取 `package.json` 的 `version`，依次执行 `typecheck` → `vite build` → `npx.cmd cap sync android` → Gradle `assembleDebug` → 签名校验与文件 SHA-256 计算，并同时输出：
+  - `dist-apk/LifeRPG-v<version>-debug.apk`（本地版本归档，被 `.gitignore` 忽略，避免仓库因历史版本 APK 重复提交而膨胀）
+  - `dist-apk/LifeRPG-latest-debug.apk`（**固定文件名，纳入 Git 追踪**，随每次版本提交同步上传至 Gitee 与 GitHub，提供永久稳定的直链下载）
+- 若用户明确要求正式包，改用 `npm.cmd run apk:release`（同步输出并追踪 `dist-apk/LifeRPG-latest-release.apk`）。
+- **下载入口同步**：每次打包成功后，同步更新仓库根目录 `README.md` 顶部「APK 直接下载」区域的当前版本号、`versionCode`、构建日期、文件大小与 APK SHA-256，并在最终回复中附带 Gitee 与 GitHub 的直链下载地址。
+- **失败处理与汇报**：若构建环境缺失或 Gradle 编译失败，**不得静默跳过**，必须如实汇报具体报错原因；打包成功后需向用户汇报 APK 归档路径、文件大小、APK SHA-256 及签名校验结果。
 - 若工作区存在未提交的其他改动，打包结果会包含当前工作区内容，汇报时需明确说明。
 
 ## 四、改动验证参考

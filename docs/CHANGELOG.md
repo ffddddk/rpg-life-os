@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.6.1] - 2027-01-02
+### Added & Changed
+- **APK 随版本同步上传与一键直链下载**：
+  - 调整 `.gitignore`，放行固定文件名 `dist-apk/LifeRPG-latest-debug.apk`（及 `LifeRPG-latest-release.apk`），同时继续忽略历史版本归档 `dist-apk/LifeRPG-v*.apk`，兼顾一键直链下载与仓库体积控制。
+  - 更新 `scripts/build-apk.ps1`：打包完成后同步更新 `dist-apk/LifeRPG-latest-<Variant>.apk` 并输出 APK 文件的 `SHA-256` 校验值。
+  - 新增仓库根目录 `README.md`，顶部提供 **Gitee 与 GitHub 双端直链下载入口**、当前版本信息、APK SHA-256 与覆盖安装保留数据说明。
+  - 更新 `AGENTS.md` 第二、三条固定规范：每次更新须先打包生成最新 APK、同步更新 `README.md` 下载信息，再连同 `dist-apk/LifeRPG-latest-debug.apk` 一起提交并同时推送至 Gitee 与 GitHub。
+- **版本号同步**：`package.json` 与 `SettingsModal.tsx` 更新为 `1.6.1`，`android/app/build.gradle` 递增为 `versionCode 14` / `versionName "1.6.1"`（不改动 `SaveData`、`applicationId`、`STORAGE_KEY` 与签名证书，真机覆盖安装不丢存档）。
+
 ## [1.6.0] - 2027-01-02
 ### Added & Improved
 - **全尺寸屏幕自适应与方向旋转适配**：

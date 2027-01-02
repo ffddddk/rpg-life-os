@@ -59,8 +59,14 @@ if (-not $sourceApk) { throw "Built APK not found in outputs\apk\$Variant" }
 $destApk = Join-Path $apkDir "LifeRPG-v$version-$Variant.apk"
 Copy-Item $sourceApk.FullName $destApk -Force
 
+$latestApk = Join-Path $apkDir "LifeRPG-latest-$Variant.apk"
+Copy-Item $sourceApk.FullName $latestApk -Force
+
 $sizeMB = [Math]::Round((Get-Item $destApk).Length / 1MB, 2)
+$apkSha256 = (Get-FileHash -Path $destApk -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host "SUCCESS: $destApk ($sizeMB MB)" -ForegroundColor Green
+Write-Host "LATEST : $latestApk" -ForegroundColor Green
+Write-Host "SHA-256: $apkSha256" -ForegroundColor Green
 
 $apksigner = Get-ChildItem (Join-Path $env:ANDROID_HOME 'build-tools') -Recurse -Filter 'apksigner.bat' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
 if ($apksigner) {

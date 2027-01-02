@@ -796,7 +796,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      const text = JSON.stringify({ version: '1.6.0', schema: save.schemaVersion, logs: save.diagnostics }, null, 2);
+                      const text = JSON.stringify({ version: '1.6.1', schema: save.schemaVersion, logs: save.diagnostics }, null, 2);
                       navigator.clipboard?.writeText(text).catch(() => {});
                       showToast('诊断日志已复制', undefined, 'info');
                     }}
