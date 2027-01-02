@@ -512,11 +512,16 @@ export function QuickImportModal({ open, onClose }: QuickImportModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm sm:p-3"
+      style={{
+        paddingTop: 'var(--safe-top)',
+        paddingLeft: 'var(--safe-left)',
+        paddingRight: 'var(--safe-right)',
+      }}
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-md max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl border overflow-hidden animate-pop"
+        className="w-full max-w-md sm:max-w-lg md:max-w-2xl max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl border overflow-hidden animate-pop"
         style={{
           background: 'var(--bg-elevated)',
           borderColor: 'var(--border)',

@@ -13,12 +13,14 @@ import { ShopPage } from './pages/ShopPage';
 import { resolveEffectiveMode } from './registries/themeRegistry';
 import { useGameStore } from './state/useGameStore';
 import { registerBackButton, syncStatusBar } from './utils/native';
+import { useViewport } from './utils/useViewport';
 
 export default function App() {
   const activeTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const prefs = useGameStore((s) => s.save.preferences);
   const logDiagnostic = useGameStore((s) => s.logDiagnostic);
+  const viewport = useViewport();
 
   const [addOpen, setAddOpen] = useState(false);
   const [addPresetTime, setAddPresetTime] = useState<string | undefined>();
@@ -37,6 +39,15 @@ export default function App() {
     root.dataset.density = prefs.density;
     syncStatusBar(effective, effective === 'dark' ? '#161412' : '#f6f1e7');
   }, [prefs.themeMode, prefs.palette, prefs.texture, prefs.radius, prefs.density]);
+
+  // Sync responsive layout metadata onto <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.orientation = viewport.orientation;
+    root.dataset.sizeClass = viewport.sizeClass;
+    root.dataset.navMode = viewport.navMode;
+    root.style.setProperty('--nav-rail-width', `${viewport.railWidth}px`);
+  }, [viewport.orientation, viewport.sizeClass, viewport.navMode, viewport.railWidth]);
 
   // Android hardware back button handling
   useEffect(() => {
@@ -76,12 +87,23 @@ export default function App() {
     setAddOpen(true);
   };
 
+  const isRail = viewport.navMode === 'rail';
+
   return (
     <div
-      className="min-h-screen app-bg flex justify-center"
-      style={{ paddingTop: 'var(--safe-top)' }}
+      className="min-h-[100dvh] app-bg flex justify-center"
+      style={{
+        paddingTop: 'var(--safe-top)',
+        paddingLeft: isRail ? 'calc(var(--safe-left) + var(--nav-rail-width))' : 'var(--safe-left)',
+        paddingRight: 'var(--safe-right)',
+        paddingBottom: isRail ? 'var(--safe-bottom)' : '0px',
+      }}
     >
-      <main className="w-full max-w-md min-h-screen relative overflow-x-clip">
+      <main
+        className={`w-full min-h-[100dvh] relative overflow-x-clip ${
+          isRail ? 'max-w-6xl' : 'max-w-2xl'
+        }`}
+      >
         {activeTab === 'home' && (
           <HomeSchedulePage
             onOpenAdd={openAdd}

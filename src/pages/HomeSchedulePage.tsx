@@ -26,6 +26,7 @@ import { findDuplicateQuestGroups } from '../domain/scheduleAudit';
 import type { HomeWidgetId, Quest } from '../domain/types';
 import { useGameStore } from '../state/useGameStore';
 import { openInAppBrowser } from '../utils/native';
+import { useViewport } from '../utils/useViewport';
 
 interface HomeSchedulePageProps {
   onOpenAdd: (presetTime?: string, dateKey?: string) => void;
@@ -46,6 +47,9 @@ export function HomeSchedulePage({
   const setActiveTab = useGameStore((s) => s.setActiveTab);
 
   const todayKey = toLocalDateKey();
+  const viewport = useViewport();
+  const isRail = viewport.navMode === 'rail';
+  const isTwoCol = viewport.isTwoColumn;
   const [subView, setSubView] = useState<'day' | 'week'>('day');
   const [activeDate, setActiveDate] = useState(todayKey);
   const [weekAnchorDate, setWeekAnchorDate] = useState(todayKey);
@@ -314,7 +318,7 @@ export function HomeSchedulePage({
 
   return (
     <div
-      className="px-3.5 pt-3 pb-24 space-y-3 select-none swipe-lock-page"
+      className={`px-3 sm:px-4 pt-3 ${isRail ? 'pb-8' : 'pb-24'} space-y-3 select-none swipe-lock-page`}
       onTouchStart={onTouchStart}
       onTouchEnd={onTouchEnd}
       onPointerDown={onPointerDown}
@@ -438,66 +442,104 @@ export function HomeSchedulePage({
 
       {/* Main swipeable area: ONLY Day <-> Week */}
       {subView === 'day' ? (
-        <div className="space-y-3 animate-pop">
-          {/* Minimal layout puts timeline FIRST */}
-          {isMinimal && (
-            <DayTimelineView
-              dateKey={activeDate}
-              isToday={activeDate === todayKey}
-              quests={save.quests}
-              academic={p.academic}
-              dayStartHour={p.dayStartHour}
-              dayEndHour={p.dayEndHour}
-              showCompleted={p.showCompletedInSchedule}
-              compact
-              onComplete={completeQuest}
-              onUncomplete={uncompleteQuest}
-              onStartFocus={handleStartFocus}
-              onQuickAdd={(t) => onOpenAdd(t, activeDate)}
-              onOpenImport={onOpenImport}
-            />
-          )}
+        isTwoCol ? (
+          <div className="grid grid-cols-[minmax(240px,350px)_minmax(0,1fr)] gap-3 items-start animate-pop">
+            <div className="space-y-2.5 min-w-0">
+              {isDashboard ? (
+                <div className="grid grid-cols-1 gap-2.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    {p.homeWidgetOrder
+                      .filter((w) => w === 'companion' || w === 'portal')
+                      .map((w) => renderWidget(w))}
+                  </div>
+                  {p.homeWidgetOrder
+                    .filter((w) => w !== 'companion' && w !== 'portal')
+                    .map((w) => renderWidget(w))}
+                </div>
+              ) : (
+                p.homeWidgetOrder.map((w) => renderWidget(w))
+              )}
+            </div>
+            <div className="min-w-0">
+              <DayTimelineView
+                dateKey={activeDate}
+                isToday={activeDate === todayKey}
+                quests={save.quests}
+                academic={p.academic}
+                dayStartHour={p.dayStartHour}
+                dayEndHour={p.dayEndHour}
+                showCompleted={p.showCompletedInSchedule}
+                compact={isMinimal}
+                onComplete={completeQuest}
+                onUncomplete={uncompleteQuest}
+                onStartFocus={handleStartFocus}
+                onQuickAdd={(t) => onOpenAdd(t, activeDate)}
+                onOpenImport={onOpenImport}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3 animate-pop">
+            {/* Minimal layout puts timeline FIRST */}
+            {isMinimal && (
+              <DayTimelineView
+                dateKey={activeDate}
+                isToday={activeDate === todayKey}
+                quests={save.quests}
+                academic={p.academic}
+                dayStartHour={p.dayStartHour}
+                dayEndHour={p.dayEndHour}
+                showCompleted={p.showCompletedInSchedule}
+                compact
+                onComplete={completeQuest}
+                onUncomplete={uncompleteQuest}
+                onStartFocus={handleStartFocus}
+                onQuickAdd={(t) => onOpenAdd(t, activeDate)}
+                onOpenImport={onOpenImport}
+              />
+            )}
 
-          {/* Widgets in user-configured order */}
-          {isDashboard ? (
-            <div className="grid grid-cols-1 gap-2.5">
-              <div className="grid grid-cols-2 gap-2">
+            {/* Widgets in user-configured order */}
+            {isDashboard ? (
+              <div className="grid grid-cols-1 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  {p.homeWidgetOrder
+                    .filter((w) => w === 'companion' || w === 'portal')
+                    .map((w) => renderWidget(w))}
+                </div>
                 {p.homeWidgetOrder
-                  .filter((w) => w === 'companion' || w === 'portal')
+                  .filter((w) => w !== 'companion' && w !== 'portal' && w !== 'unscheduledTodos')
                   .map((w) => renderWidget(w))}
               </div>
-              {p.homeWidgetOrder
-                .filter((w) => w !== 'companion' && w !== 'portal' && w !== 'unscheduledTodos')
-                .map((w) => renderWidget(w))}
-            </div>
-          ) : (
-            p.homeWidgetOrder
-              .filter((w) => w !== 'unscheduledTodos')
-              .map((w) => renderWidget(w))
-          )}
+            ) : (
+              p.homeWidgetOrder
+                .filter((w) => w !== 'unscheduledTodos')
+                .map((w) => renderWidget(w))
+            )}
 
-          {/* Classic & Dashboard show timeline prominently right after top cards */}
-          {!isMinimal && (
-            <DayTimelineView
-              dateKey={activeDate}
-              isToday={activeDate === todayKey}
-              quests={save.quests}
-              academic={p.academic}
-              dayStartHour={p.dayStartHour}
-              dayEndHour={p.dayEndHour}
-              showCompleted={p.showCompletedInSchedule}
-              onComplete={completeQuest}
-              onUncomplete={uncompleteQuest}
-              onStartFocus={handleStartFocus}
-              onQuickAdd={(t) => onOpenAdd(t, activeDate)}
-              onOpenImport={onOpenImport}
-            />
-          )}
+            {/* Classic & Dashboard show timeline prominently right after top cards */}
+            {!isMinimal && (
+              <DayTimelineView
+                dateKey={activeDate}
+                isToday={activeDate === todayKey}
+                quests={save.quests}
+                academic={p.academic}
+                dayStartHour={p.dayStartHour}
+                dayEndHour={p.dayEndHour}
+                showCompleted={p.showCompletedInSchedule}
+                onComplete={completeQuest}
+                onUncomplete={uncompleteQuest}
+                onStartFocus={handleStartFocus}
+                onQuickAdd={(t) => onOpenAdd(t, activeDate)}
+                onOpenImport={onOpenImport}
+              />
+            )}
 
-          {renderWidget('unscheduledTodos')}
-        </div>
+            {renderWidget('unscheduledTodos')}
+          </div>
+        )
       ) : (
-        <div className="-mx-2.5 animate-pop">
+        <div className={`${!isRail && viewport.width < 600 ? '-mx-2' : ''} animate-pop`}>
           <WeekScheduleView
             todayKey={todayKey}
             weekAnchorDate={weekAnchorDate}
@@ -533,8 +575,11 @@ export function HomeSchedulePage({
         type="button"
         onClick={() => onOpenAdd(undefined, activeDate)}
         aria-label="新增任务"
-        className="btn-accent fixed right-4 z-20 w-13 h-13 rounded-full shadow-lg flex items-center justify-center transition-transform active:scale-90"
-        style={{ bottom: 'calc(var(--safe-bottom) + 76px)' }}
+        className="btn-accent fixed z-20 w-12 h-12 sm:w-13 sm:h-13 rounded-full shadow-lg flex items-center justify-center transition-transform active:scale-90"
+        style={{
+          bottom: isRail ? 'calc(var(--safe-bottom) + 18px)' : 'calc(var(--safe-bottom) + 76px)',
+          right: 'calc(var(--safe-right) + 16px)',
+        }}
       >
         <Plus size={24} strokeWidth={2.5} />
       </button>

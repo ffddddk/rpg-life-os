@@ -19,7 +19,7 @@ export function RadarChart({ stats, size = 210 }: { stats: Record<StatKey, numbe
   const polyPoints = KEYS.map((k, i) => pt(i, Math.min(1, stats[k] / maxVal)).join(',')).join(' ');
 
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} className="mx-auto block">
+    <svg viewBox={`0 0 ${size} ${size}`} className="mx-auto block w-full max-w-[220px] h-auto">
       {rings.map((r) => (
         <polygon
           key={r}

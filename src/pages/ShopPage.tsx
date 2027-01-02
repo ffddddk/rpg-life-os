@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Coins, Plus, Settings, ShieldCheck, Trash2 } from 'lucide-react';
 import { DECOR_CATALOG } from '../domain/catalogs';
 import { useGameStore } from '../state/useGameStore';
+import { useViewport } from '../utils/useViewport';
 
 export function ShopPage({ onOpenSettings }: { onOpenSettings: () => void }) {
   const save = useGameStore((s) => s.save);
@@ -20,9 +21,11 @@ export function ShopPage({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   const wishes = save.rewards.filter((r) => r.category !== 'goal');
   const goals = save.rewards.filter((r) => r.category === 'goal');
+  const viewport = useViewport();
+  const isRail = viewport.navMode === 'rail';
 
   return (
-    <div className="px-3.5 pt-3 pb-24 space-y-3 swipe-lock-page">
+    <div className={`px-3.5 sm:px-4 pt-3 ${isRail ? 'pb-8' : 'pb-24'} space-y-3 swipe-lock-page`}>
       <header className="flex items-center justify-between">
         <div>
           <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>赚金币换取现实快乐</div>
@@ -38,6 +41,8 @@ export function ShopPage({ onOpenSettings }: { onOpenSettings: () => void }) {
         </div>
       </header>
 
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+      <div className="space-y-3">
       {/* Freeze ticket */}
       <div className="card-surface p-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
@@ -81,7 +86,9 @@ export function ShopPage({ onOpenSettings }: { onOpenSettings: () => void }) {
           ))}
         </div>
       </div>
+      </div>
 
+      <div className="space-y-3">
       {/* Saving goals */}
       {goals.length > 0 && (
         <div className="card-surface p-3.5 space-y-2">
@@ -157,11 +164,13 @@ export function ShopPage({ onOpenSettings }: { onOpenSettings: () => void }) {
           </button>
         </div>
       </div>
+      </div>
+      </div>
 
       {/* Camp Decor */}
       <div className="card-surface p-3.5 space-y-2">
         <div className="font-bold text-xs">营地小屋装饰 & 伙伴配饰</div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
           {DECOR_CATALOG.map((d) => {
             const owned = save.hero.ownedDecorIds.includes(d.id);
             const active = save.hero.activeDecorIds.includes(d.id);

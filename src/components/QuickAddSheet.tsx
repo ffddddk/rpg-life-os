@@ -82,9 +82,17 @@ export function QuickAddSheet({ open, presetTime, defaultDate, onClose }: QuickA
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 backdrop-blur-[2px]" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] sm:p-3"
+      style={{
+        paddingTop: 'var(--safe-top)',
+        paddingLeft: 'var(--safe-left)',
+        paddingRight: 'var(--safe-right)',
+      }}
+      onClick={onClose}
+    >
       <div
-        className="w-full max-w-md rounded-t-3xl border-t p-4 pb-7 max-h-[88vh] overflow-y-auto animate-pop"
+        className="w-full max-w-md sm:max-w-lg rounded-t-3xl sm:rounded-3xl border p-4 pb-7 max-h-[90dvh] overflow-y-auto animate-pop"
         style={{
           background: 'var(--bg-elevated)',
           borderColor: 'var(--border)',

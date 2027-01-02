@@ -6,6 +6,7 @@ import { getEffectiveStats, xpRequiredForLevel } from '../domain/balance';
 import { ACHIEVEMENTS, RARITY_META, SKILL_TREE, STAT_META } from '../domain/catalogs';
 import type { EquipSlot } from '../domain/types';
 import { useGameStore } from '../state/useGameStore';
+import { useViewport } from '../utils/useViewport';
 
 const SLOT_LABELS: Record<EquipSlot, string> = {
   weapon: '武器',
@@ -24,9 +25,11 @@ export function HeroPage() {
   const [tab, setTab] = useState<'stats' | 'skills' | 'gear' | 'ach'>('stats');
   const effectiveStats = getEffectiveStats(save);
   const xpNeed = xpRequiredForLevel(save.hero.level);
+  const viewport = useViewport();
+  const isRail = viewport.navMode === 'rail';
 
   return (
-    <div className="px-3.5 pt-3 pb-24 space-y-3 swipe-lock-page">
+    <div className={`px-3.5 sm:px-4 pt-3 ${isRail ? 'pb-8' : 'pb-24'} space-y-3 swipe-lock-page`}>
       {/* Hero Header */}
       <div className="card-surface p-4 flex items-center gap-3">
         <div
@@ -76,7 +79,7 @@ export function HeroPage() {
       </div>
 
       {tab === 'stats' && (
-        <div className="space-y-3 animate-pop">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start animate-pop">
           <div className="card-surface p-3.5">
             <RadarChart stats={effectiveStats} />
             <div className="grid grid-cols-3 gap-2 mt-2">
@@ -120,6 +123,7 @@ export function HeroPage() {
               <RotateCcw size={12} /> 免费洗点
             </button>
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-start">
           {[
             { branch: 'scholar', title: '学者系（经验与暴击）' },
             { branch: 'ascetic', title: '苦行系（连胜与专注）' },
@@ -157,16 +161,17 @@ export function HeroPage() {
               })}
             </div>
           ))}
+          </div>
         </div>
       )}
 
       {tab === 'gear' && (
-        <div className="space-y-3 animate-pop">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start animate-pop">
           <div className="card-surface p-3 space-y-2">
             <div className="font-bold text-xs flex items-center gap-1.5">
               <Shield size={14} style={{ color: 'var(--accent)' }} /> 已穿戴装备
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
               {(['weapon', 'armor', 'accessory', 'charm'] as EquipSlot[]).map((slot) => {
                 const eqId = save.hero.equipped[slot];
                 const item = save.hero.inventory.find((i) => i.id === eqId);
@@ -242,7 +247,7 @@ export function HeroPage() {
               {save.hero.unlockedAchievementIds.length}/{ACHIEVEMENTS.length}
             </span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
             {ACHIEVEMENTS.map((a) => {
               const unlocked = save.hero.unlockedAchievementIds.includes(a.id);
               return (

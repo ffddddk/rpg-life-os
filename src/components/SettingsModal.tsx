@@ -88,9 +88,17 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm sm:p-3"
+      style={{
+        paddingTop: 'var(--safe-top)',
+        paddingLeft: 'var(--safe-left)',
+        paddingRight: 'var(--safe-right)',
+      }}
+      onClick={onClose}
+    >
       <div
-        className="w-full max-w-md max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl border overflow-hidden animate-pop"
+        className="w-full max-w-md sm:max-w-lg md:max-w-2xl max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-3xl border overflow-hidden animate-pop"
         style={{
           background: 'var(--bg-elevated)',
           borderColor: 'var(--border)',
@@ -788,7 +796,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      const text = JSON.stringify({ version: '1.5.1', schema: save.schemaVersion, logs: save.diagnostics }, null, 2);
+                      const text = JSON.stringify({ version: '1.6.0', schema: save.schemaVersion, logs: save.diagnostics }, null, 2);
                       navigator.clipboard?.writeText(text).catch(() => {});
                       showToast('诊断日志已复制', undefined, 'info');
                     }}

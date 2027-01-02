@@ -6,6 +6,7 @@ import { toLocalDateKey, WEEKDAY_SHORT_ZH } from '../domain/dates';
 import { isQuestCompletedOnDate } from '../domain/quests';
 import type { QuestKind, StatKey } from '../domain/types';
 import { useGameStore } from '../state/useGameStore';
+import { useViewport } from '../utils/useViewport';
 
 interface QuestsPageProps {
   onOpenAdd: () => void;
@@ -24,6 +25,8 @@ export function QuestsPage({ onOpenAdd, onOpenImport }: QuestsPageProps) {
   const [kindFilter, setKindFilter] = useState<'all' | QuestKind>('all');
   const [statFilter, setStatFilter] = useState<'all' | StatKey>('all');
   const todayKey = toLocalDateKey();
+  const viewport = useViewport();
+  const isRail = viewport.navMode === 'rail';
 
   const filtered = quests
     .filter((q) => (kindFilter === 'all' ? true : q.kind === kindFilter))
@@ -31,7 +34,7 @@ export function QuestsPage({ onOpenAdd, onOpenImport }: QuestsPageProps) {
     .sort((a, b) => Number(isQuestCompletedOnDate(a, todayKey)) - Number(isQuestCompletedOnDate(b, todayKey)));
 
   return (
-    <div className="px-3.5 pt-3 pb-24 space-y-3 swipe-lock-page">
+    <div className={`px-3.5 sm:px-4 pt-3 ${isRail ? 'pb-8' : 'pb-24'} space-y-3 swipe-lock-page`}>
       <header className="flex items-center justify-between gap-2">
         <div>
           <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>悬赏榜与课表管理</div>
@@ -109,9 +112,9 @@ export function QuestsPage({ onOpenAdd, onOpenImport }: QuestsPageProps) {
       </div>
 
       {/* List */}
-      <div className="space-y-2">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
         {filtered.length === 0 ? (
-          <div className="card-surface p-6 text-center space-y-2">
+          <div className="card-surface p-6 text-center space-y-2 md:col-span-2 xl:col-span-3">
             <div className="text-3xl">📜</div>
             <div className="font-bold text-sm">没有匹配的任务</div>
             <button type="button" onClick={onOpenImport} className="btn-soft px-4 py-2 text-xs font-semibold">

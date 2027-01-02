@@ -9,8 +9,16 @@ export function LevelUpModal() {
   if (!modal) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-black/55 backdrop-blur-sm">
-      <div className="card-surface p-6 w-full max-w-xs text-center space-y-4 animate-pop">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm"
+      style={{
+        paddingTop: 'calc(var(--safe-top) + 12px)',
+        paddingBottom: 'calc(var(--safe-bottom) + 12px)',
+        paddingLeft: 'calc(var(--safe-left) + 12px)',
+        paddingRight: 'calc(var(--safe-right) + 12px)',
+      }}
+    >
+      <div className="card-surface p-5 sm:p-6 w-full max-w-xs sm:max-w-sm max-h-[90dvh] overflow-y-auto text-center space-y-4 animate-pop">
         <div
           className="mx-auto w-16 h-16 rounded-full flex items-center justify-center animate-float"
           style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}

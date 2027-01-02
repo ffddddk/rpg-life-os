@@ -12,8 +12,12 @@ export function LootToast() {
 
   return (
     <div
-      className="fixed left-3 right-3 z-50 mx-auto max-w-sm animate-pop"
-      style={{ top: 'calc(var(--safe-top) + 12px)' }}
+      className="fixed z-50 mx-auto max-w-sm animate-pop"
+      style={{
+        top: 'calc(var(--safe-top) + 12px)',
+        left: 'calc(var(--safe-left) + var(--nav-rail-width) + 12px)',
+        right: 'calc(var(--safe-right) + 12px)',
+      }}
     >
       <div
         className="flex items-start gap-2.5 px-3.5 py-2.5 shadow-lg border"

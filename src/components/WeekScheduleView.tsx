@@ -31,6 +31,7 @@ import {
   formatTimetableLocation,
   type TimetableBlock,
 } from '../domain/weekTimetable';
+import { useViewport } from '../utils/useViewport';
 
 interface WeekScheduleViewProps {
   todayKey: string;
@@ -49,9 +50,6 @@ interface WeekScheduleViewProps {
   onOpenImport?: () => void;
   onOpenSettings?: () => void;
 }
-
-const ROW_HEIGHT = 58;
-const AXIS_WIDTH = 38;
 
 function formatSlashDate(dateKey: string): string {
   return dateKey.replace(/-/g, '/');
@@ -75,6 +73,8 @@ export function WeekScheduleView({
   onOpenSettings,
 }: WeekScheduleViewProps) {
   const [activeBlock, setActiveBlock] = useState<TimetableBlock | null>(null);
+  const viewport = useViewport();
+  const { axisWidth, rowHeight, compactText, showTeacher } = viewport.weekGrid;
 
   const weekDates = useMemo(
     () => getWeekDates(weekAnchorDate, weekStart),
@@ -102,7 +102,7 @@ export function WeekScheduleView({
     [weekDates, quests, academic]
   );
 
-  const totalGridHeight = model.rows.length * ROW_HEIGHT;
+  const totalGridHeight = model.rows.length * rowHeight;
   const allOffPeriod = useMemo(
     () =>
       model.columns.flatMap((col) =>
@@ -221,7 +221,7 @@ export function WeekScheduleView({
         <div
           className="grid items-center px-1 pb-2 pt-0.5"
           style={{
-            gridTemplateColumns: `${AXIS_WIDTH}px repeat(7, minmax(0, 1fr))`,
+            gridTemplateColumns: `${axisWidth}px repeat(7, minmax(0, 1fr))`,
           }}
         >
           <div
@@ -293,7 +293,7 @@ export function WeekScheduleView({
         <div
           className="grid px-1 pb-2.5"
           style={{
-            gridTemplateColumns: `${AXIS_WIDTH}px repeat(7, minmax(0, 1fr))`,
+            gridTemplateColumns: `${axisWidth}px repeat(7, minmax(0, 1fr))`,
           }}
         >
           {/* Left Period & Time Axis */}
@@ -302,22 +302,22 @@ export function WeekScheduleView({
               <div
                 key={row.period}
                 className="flex flex-col items-center justify-center select-none"
-                style={{ height: `${ROW_HEIGHT}px` }}
+                style={{ height: `${rowHeight}px` }}
               >
                 <span
-                  className="text-[12px] font-bold leading-none mb-1 tabular-nums"
+                  className={`${compactText ? 'text-[11px]' : 'text-[12px]'} font-bold leading-none mb-0.5 tabular-nums`}
                   style={{ color: 'var(--text)' }}
                 >
                   {row.period}
                 </span>
                 <span
-                  className="text-[8.5px] leading-[1.2] tabular-nums"
+                  className={`${compactText ? 'text-[7.5px]' : 'text-[8.5px]'} leading-[1.2] tabular-nums`}
                   style={{ color: 'var(--text-muted)', opacity: 0.85 }}
                 >
                   {row.startTime}
                 </span>
                 <span
-                  className="text-[8.5px] leading-[1.2] tabular-nums"
+                  className={`${compactText ? 'text-[7.5px]' : 'text-[8.5px]'} leading-[1.2] tabular-nums`}
                   style={{ color: 'var(--text-muted)', opacity: 0.85 }}
                 >
                   {row.endTime}
@@ -350,7 +350,7 @@ export function WeekScheduleView({
                       key={row.period}
                       className="absolute left-0.5 right-0.5 pointer-events-none"
                       style={{
-                        top: `${(idx + 1) * ROW_HEIGHT}px`,
+                        top: `${(idx + 1) * rowHeight}px`,
                         borderTop: '1px dashed color-mix(in srgb, var(--border) 55%, transparent)',
                       }}
                     />
@@ -360,8 +360,8 @@ export function WeekScheduleView({
                 {/* Course / Schedule Cards */}
                 {col.blocks.map((block) => {
                   const spanRows = block.endRow - block.startRow + 1;
-                  const topPx = block.startRow * ROW_HEIGHT + 2;
-                  const heightPx = spanRows * ROW_HEIGHT - 4;
+                  const topPx = block.startRow * rowHeight + 2;
+                  const heightPx = spanRows * rowHeight - 4;
                   const isSplit = block.totalCols > 1;
                   const leftExpr = isSplit
                     ? `calc(${(block.col / block.totalCols) * 100}% + 1px)`
@@ -370,7 +370,7 @@ export function WeekScheduleView({
                     ? `calc(${100 / block.totalCols}% - 2px)`
                     : 'calc(100% - 3px)';
                   const locText = formatTimetableLocation(block.quest.location);
-                  const titleClamp = spanRows >= 3 ? 6 : spanRows === 2 ? 5 : 2;
+                  const titleClamp = spanRows >= 3 ? 6 : spanRows === 2 ? (viewport.isShortLandscape ? 3 : 5) : 2;
 
                   return (
                     <button
@@ -415,7 +415,11 @@ export function WeekScheduleView({
 
                       <span
                         className={`font-semibold break-all ${
-                          isSplit ? 'text-[9px] leading-[1.15]' : 'text-[10.5px] leading-[1.22]'
+                          isSplit || compactText
+                            ? 'text-[9px] leading-[1.15]'
+                            : showTeacher
+                              ? 'text-[11.5px] leading-[1.25]'
+                              : 'text-[10.5px] leading-[1.22]'
                         } ${block.done ? 'line-through' : ''}`}
                         style={{
                           display: '-webkit-box',
@@ -430,7 +434,11 @@ export function WeekScheduleView({
                       {locText && (
                         <span
                           className={`${spanRows >= 2 ? 'mt-1' : 'mt-0.5'} font-medium break-all opacity-95 ${
-                            isSplit || spanRows === 1 ? 'text-[8px] leading-[1.1]' : 'text-[9.5px] leading-[1.18]'
+                            isSplit || spanRows === 1 || compactText
+                              ? 'text-[8px] leading-[1.1]'
+                              : showTeacher
+                                ? 'text-[10px] leading-[1.2]'
+                                : 'text-[9.5px] leading-[1.18]'
                           }`}
                           style={{
                             display: '-webkit-box',
@@ -440,6 +448,12 @@ export function WeekScheduleView({
                           }}
                         >
                           {locText}
+                        </span>
+                      )}
+
+                      {showTeacher && !isSplit && spanRows >= 2 && block.quest.teacher && (
+                        <span className="mt-0.5 text-[9px] opacity-85 truncate max-w-full">
+                          {block.quest.teacher}
                         </span>
                       )}
                     </button>
@@ -485,7 +499,7 @@ export function WeekScheduleView({
               共 {allOffPeriod.length} 项
             </span>
           </div>
-          <div className="space-y-1.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5">
             {allOffPeriod.map((item) => (
               <button
                 key={`${item.dateKey}_${item.quest.id}`}
@@ -526,7 +540,15 @@ export function WeekScheduleView({
       {/* Course / Schedule Detail Modal */}
       {resolvedActiveBlock && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-3"
+          className={`fixed inset-0 z-50 flex ${
+            viewport.isShortLandscape ? 'items-center' : 'items-end sm:items-center'
+          } justify-center bg-black/50 backdrop-blur-[2px] p-3`}
+          style={{
+            paddingTop: 'calc(var(--safe-top) + 12px)',
+            paddingBottom: 'calc(var(--safe-bottom) + 12px)',
+            paddingLeft: 'calc(var(--safe-left) + 12px)',
+            paddingRight: 'calc(var(--safe-right) + 12px)',
+          }}
           onClick={() => setActiveBlock(null)}
           onTouchStart={(e) => e.stopPropagation()}
           onTouchEnd={(e) => e.stopPropagation()}
@@ -534,11 +556,10 @@ export function WeekScheduleView({
           onPointerUp={(e) => e.stopPropagation()}
         >
           <div
-            className="w-full max-w-sm rounded-3xl border overflow-hidden animate-pop"
+            className="w-full max-w-sm sm:max-w-md max-h-[88dvh] flex flex-col rounded-3xl border overflow-hidden animate-pop"
             style={{
               background: 'var(--bg-elevated)',
               borderColor: 'var(--border)',
-              marginBottom: 'var(--safe-bottom)',
             }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -569,7 +590,7 @@ export function WeekScheduleView({
             </div>
 
             {/* Metadata Body */}
-            <div className="p-4 space-y-3 text-xs">
+            <div className="p-4 space-y-3 text-xs overflow-y-auto">
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <Clock size={14} style={{ color: resolvedActiveBlock.color }} className="shrink-0" />

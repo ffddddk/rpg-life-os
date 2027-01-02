@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.6.0] - 2027-01-02
+### Added & Improved
+- **全尺寸屏幕自适应与方向旋转适配**：
+  - **Android 原生解除竖屏锁定与无重启旋转**：`AndroidManifest.xml` 中 `MainActivity` 从 `screenOrientation="portrait"` 升级为 `screenOrientation="fullUser"`（跟随系统自动旋转，支持竖屏、横屏、折叠屏、平板及分屏），并在 `MainActivity` 与 `EduImportActivity` 的 `configChanges` 补充 `density`，旋转屏幕不重启 Activity、不丢失状态。
+  - **四边安全区与动态视口高度**：`src/index.css` 补充 `--safe-left` / `--safe-right`（适配横屏挖孔屏/刘海屏安全边距）及 `100dvh` 动态高度，新增极窄屏（`<= 359px`）与大屏流式字号缩放。
+  - **响应式断点引擎与实时视口 Hook**：新增 `src/domain/responsive.ts`（`computeViewportLayout`）与 `src/utils/useViewport.ts`（监听 `resize`、`orientationchange`、`visualViewport`），并新增 `tests/responsive.test.ts` 覆盖小屏、标准竖屏、横屏手机、平板与大屏 5 类场景。
+  - **自适应导航壳层（底部栏 ↔ 左侧导航栏）**：重构 `App.tsx` 与 `BottomNav.tsx`——竖屏手机保留底部导航栏；横屏手机自动切换为左侧 `72px` 紧凑导航轨以释放宝贵纵向高度；大屏平板/桌面端展开为 `188px` 侧边栏，悬浮 `+` 按钮与 `LootToast` 同步避让导航轨与四边安全区。
+  - **全页面与弹窗多尺寸/横屏重构**：
+    - `HomeSchedulePage`：横屏及宽屏下当日视图自动切换双栏（左侧状态/伙伴/传送门/待办，右侧时间轴）；当周课表通栏铺展。
+    - `WeekScheduleView` 与 `DayTimelineView`：课表左轴宽度、单节行高、字体密度按屏宽与横竖屏动态调整，宽屏卡片额外展示任课教师，非节次日程自动双列排布。
+    - `FocusPage`：横屏/宽屏切换双栏桌面番茄钟布局，矮横屏自动收紧倒计时环尺寸防止纵向裁切。
+    - `QuestsPage` / `HeroPage` / `ShopPage` / `RadarChart`：任务列表、属性雷达与热力图、三系技能树、装备背包、成就墙与营地装饰均支持多列自适应与 SVG 等比缩放。
+    - `SettingsModal` / `QuickAddSheet` / `QuickImportModal` / `LevelUpModal` 与课程详情弹窗统一采用 `max-h-[90dvh]`、四边安全区与宽屏居中弹窗，横屏下完整可滚动不遮挡。
+- **版本号同步**：`package.json` 与 `SettingsModal.tsx` 更新为 `1.6.0`，`android/app/build.gradle` 递增为 `versionCode 13` / `versionName "1.6.0"`（不改动 `SaveData`、`applicationId`、`STORAGE_KEY` 与签名证书，真机覆盖安装不丢存档）。
+
 ## [1.5.1] - 2026-12-31
 ### Fixed & Improved
 - **Antigravity 传送门直达 Web 应用（`https://antigravity.google.com`）**：

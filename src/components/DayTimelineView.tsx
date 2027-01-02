@@ -7,6 +7,7 @@ import { getScheduledQuestsForDate, isQuestCompletedOnDate } from '../domain/que
 import { findDayTimeConflicts, layoutDayTimelineColumns } from '../domain/scheduleAudit';
 import type { AcademicConfig, Quest } from '../domain/types';
 import { getPaletteColor } from '../registries/themeRegistry';
+import { useViewport } from '../utils/useViewport';
 
 interface DayTimelineViewProps {
   dateKey: string;
@@ -46,8 +47,10 @@ export function DayTimelineView({
   const minHour = Math.min(dayStartHour, ...items.map((q) => Math.floor((parseTimeToMinutes(q.startTime) ?? 23 * 60) / 60)));
   const maxHour = Math.max(dayEndHour, minHour + 4);
 
+  const viewport = useViewport();
+  const effectiveCompact = compact || viewport.isShortLandscape;
   const hourMarks = Array.from({ length: maxHour - minHour + 1 }, (_, i) => minHour + i);
-  const hourHeight = compact ? 42 : 52;
+  const hourHeight = viewport.isShortLandscape ? 40 : effectiveCompact ? 42 : 52;
   const totalHeight = (maxHour - minHour + 1) * hourHeight;
   const nowTopPx = ((nowMin - minHour * 60) / 60) * hourHeight;
   const showNowLine = isToday && nowMin >= minHour * 60 && nowMin <= (maxHour + 1) * 60;
